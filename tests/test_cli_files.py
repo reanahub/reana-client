@@ -14,6 +14,8 @@ import json
 import os
 import zipfile
 
+import pytest
+import requests
 from click.testing import CliRunner
 from mock import Mock, patch
 from reana_commons.testing import make_mock_api_client
@@ -699,3 +701,49 @@ def test_prune_workspace(client_config):
             )
             assert result.exit_code == 0
             assert response["message"] in result.output
+
+
+@pytest.mark.parametrize(
+    "command, function, response, success, failure",
+    [
+        (
+            ["download", "-o", "."],
+            "download_file",
+            (b"content", "result.txt", False),
+            "File result.txt downloaded",
+            "could not be downloaded",
+        ),
+        (
+            ["upload"],
+            "upload_file",
+            {"message": "OK"},
+            "was successfully uploaded",
+            "could not be uploaded",
+        ),
+        (
+            ["rm"],
+            "delete_file",
+            {"deleted": {"result.txt": {"size": 1}}, "failed": {}},
+            "File result.txt was successfully deleted",
+            "could not be deleted",
+        ),
+    ],
+)
+def test_transport_failure_does_not_skip_remaining_files(
+    command, function, response, success, failure, client_config, tmp_path, monkeypatch
+):
+    """Test that one file failing to transfer does not affect the other files."""
+    env = client_config("https://reana.example.org")
+    monkeypatch.chdir(tmp_path)
+    for name in ("first.txt", "second.txt"):
+        (tmp_path / name).write_text("content")
+    mock_function = Mock(side_effect=[requests.exceptions.ReadTimeout(), response])
+    with patch(f"reana_client.api.client.{function}", mock_function):
+        result = CliRunner(env=env).invoke(
+            cli, command + ["-t", "000000", "-w", "wf", "first.txt", "second.txt"]
+        )
+    assert mock_function.call_count == 2
+    assert result.exit_code == 1
+    assert success in result.output
+    assert f"{failure}: Could not connect to https://reana.example.org" in result.output
+    assert "The connection timed out" in result.output

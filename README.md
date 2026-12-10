@@ -55,7 +55,6 @@ where `Snakefile` contains `include: "rules/common.smk"`, declare the included
 source in `reana.yaml`:
 
 ```yaml
-version: 0.9.0
 workflow:
   type: snakemake
   file: Snakefile

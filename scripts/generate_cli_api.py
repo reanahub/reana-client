@@ -29,7 +29,7 @@ from reana_client.cli.ping import server_connection_group
 
 CLI_API_URL = "https://reana-client.readthedocs.io/en/latest/#cli-api"
 
-AUTHENTICATION_COMMANDS = ("login", "logout")
+AUTHENTICATION_COMMANDS = ("login", "logout", "token")
 """Commands documented in the REANA 0.95 authentication section."""
 
 COMMAND_REFERENCE_REGION = "command reference"

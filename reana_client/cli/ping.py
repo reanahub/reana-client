@@ -226,6 +226,25 @@ def ping(ctx, access_token):  # noqa: D301
         ctx.exit(1)
 
 
+@configuration_group.command("token")
+@add_access_token_options
+@check_connection
+def token(access_token):  # noqa: D301
+    """Print the access token for the active REANA server.
+
+    The ``token`` command prints the access token that the other commands use.
+    A saved token that is about to expire is refreshed first. To call the REANA
+    REST API directly, send the token in the ``Authorization: Bearer`` header.
+
+    Keep the token private. Anyone who has it can act on your behalf until it
+    expires.
+
+    Examples:\n
+    \t $ reana-client token
+    """
+    click.echo(access_token)
+
+
 @configuration_group.command("version")
 @click.pass_context
 def version(ctx):  # noqa: D301

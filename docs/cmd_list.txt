@@ -15,6 +15,7 @@ Configuration commands:
   login    Authenticate against REANA server using OIDC.
   logout   Logout from the active REANA server.
   ping     Check connection to REANA server.
+  token    Print the access token for the active REANA server.
   version  Show version.
 
 Server connection management commands:

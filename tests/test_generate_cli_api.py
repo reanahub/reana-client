@@ -152,7 +152,7 @@ def test_invalid_markers_fail_check(generator, document, message):
 def test_overview_omits_reana_095_commands(generator):
     """The main overview presents the REANA 0.9 commands only."""
     overview = generator.generate_regions()["command reference"]
-    for name in ("login", "logout", "server-add", "server-list"):
+    for name in ("login", "logout", "token", "server-add", "server-list"):
         assert "  {} ".format(name) not in overview
         assert "### {}\n".format(name) not in overview
     assert "Server connection management commands" not in overview

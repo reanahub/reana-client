@@ -170,15 +170,23 @@ def format_timestamp(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def _decode_jwt_exp(token: Optional[str]) -> Optional[datetime]:
-    """Decode JWT exp claim without validating the token."""
+def decode_jwt_claims(token: Optional[str]) -> Dict:
+    """Decode JWT claims without validating the token."""
     if not token or token.count(".") < 2:
-        return None
+        return {}
     payload = token.split(".")[1]
     payload += "=" * (-len(payload) % 4)
     try:
         claims = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")))
-        exp = claims.get("exp")
+    except ValueError:
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+def _decode_jwt_exp(token: Optional[str]) -> Optional[datetime]:
+    """Decode JWT exp claim without validating the token."""
+    exp = decode_jwt_claims(token).get("exp")
+    try:
         return datetime.fromtimestamp(exp, timezone.utc) if exp else None
     except Exception:
         return None

@@ -23,6 +23,7 @@ import yaml
 from bravado.exception import HTTPServerError
 
 from reana_client.cli.utils import add_access_token_options, exit_on_transport_error
+from reana_client.config import connection_scope
 from reana_client.utils import is_regular_path
 from reana_client.version import __version__
 
@@ -220,7 +221,16 @@ def _create_cwl_workflow(processfile, jobfile, basedir, access_token):
     return response, job
 
 
-@click.command()
+class CWLRunnerCommand(click.Command):
+    """Command that keeps one server and one saved login for its whole run."""
+
+    def main(self, *args, **kwargs):
+        """Enter the scope before Click resolves the access token option."""
+        with connection_scope():
+            return super().main(*args, **kwargs)
+
+
+@click.command(cls=CWLRunnerCommand)
 @click.version_option(version=__version__)
 @click.option("--quiet", is_flag=True, help="No diagnostic output")
 @click.option(

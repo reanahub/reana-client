@@ -26,6 +26,7 @@ from click.core import ParameterSource
 from reana_commons.utils import click_table_printer
 
 from reana_client.auth.diagnostics import connection_error
+from reana_client.auth.command_login import remember_login
 from reana_client.auth.oidc import AuthenticationError, get_access_token
 from reana_client.auth.storage import CredentialStoreError
 from reana_client.config import (
@@ -37,6 +38,7 @@ from reana_client.config import (
     CLI_LOGS_FOLLOW_MIN_INTERVAL,
     CLI_LOGS_FOLLOW_DEFAULT_INTERVAL,
     MAX_RUN_LABELS_SHOWN,
+    selected_server,
     server_description,
 )
 from reana_client.printer import display_message
@@ -125,6 +127,35 @@ def _reject_malformed_env_token(ctx, source, access_token):
     sys.exit(1)
 
 
+def _login_error_message(error: Exception) -> str:
+    """Explain why the saved login cannot be used."""
+    if not isinstance(error, (AuthenticationError, CredentialStoreError, ValueError)):
+        # get_access_token()'s documented failure modes are handled below --
+        # anything else reaching here is unexpected (e.g. an OSError from the
+        # credential store, or a future bug). Log it before falling back to the
+        # generic message, so a bug report contains the real error instead of
+        # always reading "missing access token" regardless of actual cause.
+        logging.error(
+            "Unexpected error while resolving the access token", exc_info=error
+        )
+        return ERROR_MESSAGES["missing_access_token"]
+    message = str(error) or ERROR_MESSAGES["missing_access_token"]
+    server = selected_server()
+    if isinstance(error, AuthenticationError) and server and server not in message:
+        message = f"REANA server: {server_description(server)}\n{message}"
+    return message
+
+
+def _exit_on_login_error(error: Exception) -> NoReturn:
+    """Stop a running command whose saved login can no longer be used.
+
+    Exit instead of raising, so that commands working on many files stop at the
+    first failure instead of trying to refresh the login for each of them.
+    """
+    display_message(_login_error_message(error), msg_type="error")
+    sys.exit(1)
+
+
 def access_token_check(
     ctx: click.core.Context,
     _: click.core.Option,
@@ -143,32 +174,13 @@ def access_token_check(
         _reject_malformed_env_token(ctx, source, access_token)
         return access_token
     try:
-        return get_access_token()
-    except (AuthenticationError, CredentialStoreError, ValueError) as exc:
+        access_token = get_access_token()
+    except Exception as error:
         if not required:
             return None
-        message = str(exc) or ERROR_MESSAGES["missing_access_token"]
-        server = getattr(ctx.obj, "reana_server_url", None) if ctx else None
-        if isinstance(exc, AuthenticationError) and server and server not in message:
-            message = f"REANA server: {server} (from saved login)\n{message}"
-        display_message(message, msg_type="error")
-        if ctx:
-            ctx.exit(1)
-        sys.exit(1)
-    except Exception:
-        # get_access_token()'s documented failure modes are
-        # AuthenticationError/ValueError, handled above -- anything else
-        # reaching here is unexpected (e.g. an OSError from the credential
-        # store, or a future bug). Log it before falling back to the generic
-        # message, so a bug report contains the real error instead of always
-        # reading "missing access token" regardless of actual cause.
-        logging.exception("Unexpected error while resolving the access token")
-        if not required:
-            return None
-        display_message(ERROR_MESSAGES["missing_access_token"], msg_type="error")
-        if ctx:
-            ctx.exit(1)
-        sys.exit(1)
+        _exit_on_login_error(error)
+    remember_login(access_token, on_error=_exit_on_login_error)
+    return access_token
 
 
 def transport_error_message(error: requests.RequestException) -> str:

@@ -22,6 +22,7 @@ import yaml
 from bravado.exception import BravadoConnectionError, BravadoTimeoutError, HTTPError
 from bravado_core.model import Model
 from reana_client.api.utils import get_content_disposition_filename
+from reana_client.auth.command_login import current_access_token
 from reana_client.config import ERROR_MESSAGES, tls_verify
 from reana_client.errors import FileDeletionError, FileUploadError
 from reana_client.utils import is_regular_path, is_uuid_v4
@@ -185,7 +186,7 @@ def _remaining_file_length(source):
 
 def _auth_request_options(access_token):
     """Return bravado request options carrying bearer authentication."""
-    return {"headers": {"Authorization": "Bearer {}".format(access_token)}}
+    return {"headers": _auth_headers(access_token)}
 
 
 def _as_dict(response):
@@ -203,7 +204,7 @@ def _as_dict(response):
 
 def _auth_headers(access_token, extra_headers=None):
     """Return requests headers carrying bearer authentication."""
-    headers = {"Authorization": "Bearer {}".format(access_token)}
+    headers = {"Authorization": "Bearer {}".format(current_access_token(access_token))}
     if extra_headers:
         headers.update(extra_headers)
     return headers

@@ -66,6 +66,12 @@ def connection_scope(server_url=None, verify=None, source=None):
         _connection.reset(token)
 
 
+def invocation_state():
+    """Return the state of the current invocation, discarded outside of one."""
+    state = _connection.get()
+    return {} if state is None else state
+
+
 def selected_server():
     """Return the destination already bound to this invocation, if any."""
     state = _connection.get()

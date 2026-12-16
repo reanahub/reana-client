@@ -747,3 +747,207 @@ def test_transport_failure_does_not_skip_remaining_files(
     assert success in result.output
     assert f"{failure}: Could not connect to https://reana.example.org" in result.output
     assert "The connection timed out" in result.output
+
+
+def test_download_rejects_parent_directory_server_file_name(client_config, tmp_path):
+    """Do not let a server-supplied file name leave the output directory."""
+    env = client_config("localhost")
+    runner = CliRunner(env=env)
+    output_directory = tmp_path / "downloads"
+    output_directory.mkdir()
+    outside_path = tmp_path / "outside.txt"
+    with patch(
+        "reana_client.api.client.get_workflow_specification",
+        return_value={"specification": {"outputs": {"files": ["outputs/*"]}}},
+    ), patch(
+        "reana_client.api.client.download_file",
+        return_value=(b"payload", "../outside.txt", False),
+    ):
+        result = runner.invoke(
+            cli,
+            [
+                "download",
+                "-t",
+                "000000",
+                "--workflow",
+                "mytest.1",
+                "--output-directory",
+                str(output_directory),
+            ],
+        )
+
+    assert result.exit_code != 0
+    assert "unsafe file name" in result.output
+    assert not outside_path.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="backslash is only a separator on Windows")
+def test_download_rejects_windows_backslash_parent_server_file_name(
+    client_config, tmp_path
+):
+    """Do not reinterpret a Linux backslash name as a Windows parent path."""
+    env = client_config("localhost")
+    runner = CliRunner(env=env)
+    output_directory = tmp_path / "downloads"
+    output_directory.mkdir()
+    outside_path = tmp_path / "outside.txt"
+    with patch(
+        "reana_client.api.client.get_workflow_specification",
+        return_value={"specification": {"outputs": {"files": ["outputs/*"]}}},
+    ), patch(
+        "reana_client.api.client.download_file",
+        return_value=(b"payload", "..\\outside.txt", False),
+    ):
+        result = runner.invoke(
+            cli,
+            [
+                "download",
+                "-t",
+                "000000",
+                "--workflow",
+                "mytest.1",
+                "--output-directory",
+                str(output_directory),
+            ],
+        )
+
+    assert result.exit_code != 0
+    assert "unsafe file name" in result.output
+    assert not outside_path.exists()
+
+
+def test_download_keeps_nested_relative_server_file_name(client_config, tmp_path):
+    """Keep legitimate nested workspace paths working."""
+    env = client_config("localhost")
+    runner = CliRunner(env=env)
+    output_directory = tmp_path / "downloads"
+    output_directory.mkdir()
+    with patch(
+        "reana_client.api.client.get_workflow_specification",
+        return_value={"specification": {"outputs": {"files": ["results/*"]}}},
+    ), patch(
+        "reana_client.api.client.download_file",
+        return_value=(b"payload", "results/plot.png", False),
+    ):
+        result = runner.invoke(
+            cli,
+            [
+                "download",
+                "-t",
+                "000000",
+                "--workflow",
+                "mytest.1",
+                "--output-directory",
+                str(output_directory),
+            ],
+        )
+
+    assert result.exit_code == 0
+    assert (output_directory / "results" / "plot.png").read_bytes() == b"payload"
+
+
+def test_download_continues_after_unsafe_file_name(client_config, tmp_path):
+    """A rejected unsafe name does not stop the remaining downloads."""
+    env = client_config("localhost")
+    runner = CliRunner(env=env)
+    output_directory = tmp_path / "downloads"
+    output_directory.mkdir()
+    responses = iter(
+        [
+            (b"payload", "../outside.txt", False),
+            (b"good", "results/plot.png", False),
+        ]
+    )
+    with patch(
+        "reana_client.api.client.get_workflow_specification",
+        return_value={
+            "specification": {"outputs": {"files": ["outputs/*", "results/*"]}}
+        },
+    ), patch(
+        "reana_client.api.client.download_file",
+        side_effect=lambda *args, **kwargs: next(responses),
+    ):
+        result = runner.invoke(
+            cli,
+            [
+                "download",
+                "-t",
+                "000000",
+                "--workflow",
+                "mytest.1",
+                "--output-directory",
+                str(output_directory),
+            ],
+        )
+
+    assert result.exit_code != 0
+    assert "unsafe file name" in result.output
+    assert not (tmp_path / "outside.txt").exists()
+    assert (output_directory / "results" / "plot.png").read_bytes() == b"good"
+
+
+def test_content_disposition_name_is_validated_after_decoding():
+    """A decoded Content-Disposition name is validated before it is used."""
+    from reana_client.api.utils import get_content_disposition_filename
+    from reana_client.utils import is_safe_download_file_name
+
+    # Plain and percent-encoded (RFC 5987) parent-directory spellings decode to
+    # the same unsafe name and must both be rejected; a nested name is kept.
+    unsafe_headers = (
+        'attachment; filename="../outside.txt"',
+        "attachment; filename*=UTF-8''%2e%2e%2foutside.txt",
+        'attachment; filename="/etc/passwd"',
+    )
+    for header in unsafe_headers:
+        name = get_content_disposition_filename(header)
+        assert not is_safe_download_file_name(name)
+
+    name = get_content_disposition_filename('attachment; filename="results/plot.png"')
+    assert is_safe_download_file_name(name)
+
+
+def test_is_safe_download_file_name_rejects_unsafe_names():
+    """Directly exercise the download-name guard on the running platform."""
+    from reana_client.utils import is_safe_download_file_name
+
+    for safe_name in ("plot.png", "results/plot.png", "a/b/c.txt"):
+        assert is_safe_download_file_name(safe_name)
+
+    for unsafe_name in (
+        "",
+        ".",
+        "..",
+        "./.",
+        "a/./b.txt",
+        "../outside.txt",
+        "a/../../x",
+        "results/../x",
+        "results/",
+        "results/.",
+        "a//b",
+        "/etc/passwd",
+        "with\0nul",
+    ):
+        assert not is_safe_download_file_name(unsafe_name)
+
+
+def test_is_safe_download_file_name_windows_rules(monkeypatch):
+    """On Windows, reject backslash, drive/stream colon and reserved names."""
+    import reana_client.utils as utils
+
+    # Simulate a Windows client: the platform separator becomes a backslash.
+    monkeypatch.setattr(utils.os, "sep", "\\")
+
+    assert utils.is_safe_download_file_name("results/plot.png")
+    for unsafe_name in (
+        "..\\outside.txt",
+        "a\\b",
+        "C:\\Windows\\x",
+        "C:/Windows/x",
+        "C:foo",
+        "foo:bar",
+        "/Windows/x",
+        "NUL",
+        "results\\..\\x",
+    ):
+        assert not utils.is_safe_download_file_name(unsafe_name)

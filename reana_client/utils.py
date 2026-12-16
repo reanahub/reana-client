@@ -11,6 +11,7 @@ import base64
 import calendar
 from datetime import datetime, timezone
 import logging
+import ntpath
 import os
 import pathlib
 import sys
@@ -150,6 +151,45 @@ def is_regular_path(path: str) -> bool:
         if not parent.is_dir() or parent.is_symlink():
             return False
     return not full_path.is_symlink()
+
+
+def is_safe_download_file_name(file_name: str) -> bool:
+    """Check whether a server-supplied download file name stays relative.
+
+    The name of a downloaded file comes from the server (through the
+    ``Content-Disposition`` header) and is joined to the chosen output
+    directory before the file is written. Accept only a clean relative path
+    that stays within that directory on the client platform, and reject
+    anything else: an empty, dot-only or NUL-bearing name; a rooted, drive or
+    UNC name; a name with a ``.`` or ``..`` component or a trailing separator;
+    and, on Windows, a backslash separator, a drive or data-stream colon, or a
+    reserved device name. Ordinary nested names such as ``results/plot.png``
+    are kept.
+    """
+    if not file_name or file_name in (".", "..") or "\0" in file_name:
+        return False
+    # Reject rooted, drive-qualified and UNC names on every platform and Python
+    # version. ``ntpath.isabs`` no longer flags drive-less rooted names such as
+    # ``/foo`` from Python 3.13 on, but the anchor is still set for them.
+    if pathlib.PurePath(file_name).anchor:
+        return False
+    # On Windows a backslash is a separator and a colon introduces a drive or an
+    # alternate data stream; reject reserved device names (CON, NUL, ...) too.
+    if os.sep == "\\":
+        if "\\" in file_name or ":" in file_name:
+            return False
+        # ``ntpath`` is importable on every platform and gained ``isreserved``
+        # in Python 3.13; older versions fall back to the (now removed from 3.15)
+        # ``PureWindowsPath.is_reserved`` that they still provide.
+        is_reserved = getattr(ntpath, "isreserved", None)
+        if is_reserved is not None:
+            if is_reserved(file_name):
+                return False
+        elif pathlib.PureWindowsPath(file_name).is_reserved():
+            return False
+    # Every path component must be an ordinary name; this also rejects leading,
+    # trailing and duplicate separators and any "." or ".." component.
+    return all(component not in ("", ".", "..") for component in file_name.split("/"))
 
 
 def get_workflow_name_and_run_number(workflow_name):

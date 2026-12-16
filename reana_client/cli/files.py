@@ -36,7 +36,7 @@ from reana_client.cli.utils import (
 )
 from reana_client.config import JSON, STD_OUTPUT_CHAR, URL
 from reana_client.errors import FileDeletionError
-from reana_client.utils import is_regular_path
+from reana_client.utils import is_regular_path, is_safe_download_file_name
 
 FILES_BLACKLIST = (".git/", "/.git/")
 
@@ -255,6 +255,15 @@ def download_files(  # noqa: C901
                 if output_directory == STD_OUTPUT_CHAR:
                     display_files_content(binary_file, multiple_files_zipped)
                 else:
+                    if not is_safe_download_file_name(file_name):
+                        display_message(
+                            "File {} could not be written: "
+                            "unsafe file name.".format(file_name),
+                            msg_type="error",
+                        )
+                        download_failed = True
+                        continue
+
                     outputs_file_path = os.path.join(output_directory, file_name)
                     if not os.path.exists(os.path.dirname(outputs_file_path)):
                         os.makedirs(os.path.dirname(outputs_file_path))

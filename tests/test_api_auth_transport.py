@@ -7,7 +7,9 @@
 # under the terms of the MIT License; see LICENSE file for more details.
 """REANA client API authentication transport tests."""
 
+import ast
 import io
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -40,7 +42,7 @@ class MockOperation:
 
 
 def test_bravado_calls_use_bearer_request_options(monkeypatch):
-    """Test bravado calls use bearer headers and not token query params."""
+    """Test bravado calls use bearer headers, timeouts and no token query params."""
     http_response = SimpleNamespace(status_code=200)
     operation = MockOperation(({"quota": {}}, http_response))
     monkeypatch.setattr(
@@ -52,8 +54,39 @@ def test_bravado_calls_use_bearer_request_options(monkeypatch):
     client.get_user_quota("access-token")
 
     assert operation.kwargs == {
-        "_request_options": {"headers": {"Authorization": "Bearer access-token"}}
+        "_request_options": {
+            "connect_timeout": 30,
+            "timeout": 300,
+            "headers": {"Authorization": "Bearer access-token"},
+        }
     }
+
+
+def test_every_bravado_call_stops_when_the_server_sends_no_data():
+    """Test that no API call can wait forever for the REANA server."""
+    tree = ast.parse(Path(client.__file__).read_text())
+    operations = [
+        node.func.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "result"
+        and isinstance(node.func.value, ast.Call)
+    ]
+    assert len(operations) >= 31
+    for operation in operations:
+        options = [
+            keyword.value
+            for keyword in operation.keywords
+            if keyword.arg == "_request_options"
+        ]
+        assert options, "API call on line {} has no timeouts".format(operation.lineno)
+        value = options[0]
+        if isinstance(value, ast.Call):
+            assert value.func.id == "_auth_request_options", value.lineno
+        else:
+            assert value.id == "_REQUEST_OPTIONS", value.lineno
+    assert client._REQUEST_OPTIONS == {"connect_timeout": 30, "timeout": 300}
 
 
 def test_api_client_uses_active_oidc_server(monkeypatch):
@@ -185,7 +218,11 @@ def test_interactive_session_secret_uses_bearer_header(monkeypatch):
 
     assert result["session_secret"] == "notebook secret"
     assert operation.kwargs == {
-        "_request_options": {"headers": {"Authorization": "Bearer access-token"}},
+        "_request_options": {
+            "connect_timeout": 30,
+            "timeout": 300,
+            "headers": {"Authorization": "Bearer access-token"},
+        },
         "workflow_id_or_name": "workflow.1",
     }
 
@@ -204,7 +241,11 @@ def test_force_stop_does_not_send_removed_request_parameter(monkeypatch):
 
     assert result == {"status": "stopped"}
     assert operation.kwargs == {
-        "_request_options": {"headers": {"Authorization": "Bearer access-token"}},
+        "_request_options": {
+            "connect_timeout": 30,
+            "timeout": 300,
+            "headers": {"Authorization": "Bearer access-token"},
+        },
         "workflow_id_or_name": "workflow.1",
         "status": "stop",
     }

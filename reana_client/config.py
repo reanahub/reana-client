@@ -256,6 +256,15 @@ CLI_LOGS_FOLLOW_MIN_INTERVAL = 1
 CLI_LOGS_FOLLOW_DEFAULT_INTERVAL = 10
 """Default interval between log requests in seconds."""
 
+CONNECT_TIMEOUT = 30
+"""Longest wait for a connection to the REANA server in seconds."""
+
+REPLY_TIMEOUT = 300
+"""Longest wait for the next data from the REANA server in seconds.
+
+Replies have no overall time limit: they may take as long as data keeps arriving.
+"""
+
 MAX_RUN_LABELS_SHOWN = 10
 """Maximum number of run labels to print in CLI output, extra labels are collapsed as '+N more'."""
 

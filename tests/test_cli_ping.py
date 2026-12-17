@@ -13,6 +13,7 @@ import ssl
 
 import pytest
 import requests
+import urllib3
 from bravado.exception import HTTPError
 from bravado.http_future import HttpFuture
 from bravado.requests_client import RequestsClient
@@ -97,7 +98,10 @@ TRANSPORT_FAILURE_COMMANDS = [
 @pytest.mark.parametrize(
     "arguments", TRANSPORT_FAILURE_COMMANDS, ids=lambda arguments: " ".join(arguments)
 )
-@pytest.mark.parametrize("failure", ["certificate", "dns", "refused", "timeout"])
+@pytest.mark.parametrize(
+    "failure",
+    ["certificate", "dns", "refused", "connect-timeout", "no-data", "no-data-in-reply"],
+)
 def test_commands_report_transport_failures(
     arguments, failure, client_config, monkeypatch, caplog, tmp_path
 ):
@@ -118,9 +122,22 @@ def test_commands_report_transport_failures(
             ),
             "connection was refused",
         ),
-        "timeout": (
-            requests.exceptions.ReadTimeout("secret-request-data"),
+        "connect-timeout": (
+            requests.exceptions.ConnectTimeout("secret-request-data"),
             "connection timed out",
+        ),
+        "no-data": (
+            requests.exceptions.ReadTimeout("secret-request-data"),
+            "REANA server sent no data for 5 minutes",
+        ),
+        # Requests reports a timeout while reading the body as a ConnectionError.
+        "no-data-in-reply": (
+            requests.exceptions.ConnectionError(
+                urllib3.exceptions.ReadTimeoutError(
+                    None, "secret-request-data", "Read timed out."
+                )
+            ),
+            "REANA server sent no data for 5 minutes",
         ),
     }
     error, expected = failures[failure]
@@ -162,7 +179,10 @@ def test_commands_report_transport_failures(
         with caplog.at_level("DEBUG"):
             result = runner.invoke(cli, arguments)
     assert result.exit_code == 1
-    assert f"Could not connect to {server} (from saved login)" in result.output
+    connected = failure.startswith("no-data")
+    assert (
+        f"Could not connect to {server} (from saved login)" in result.output
+    ) != connected
     assert expected in result.output
     assert ("--no-tls-verify" in result.output) == (failure == "certificate")
     for unwanted in (

@@ -23,7 +23,12 @@ from bravado.exception import BravadoConnectionError, BravadoTimeoutError, HTTPE
 from bravado_core.model import Model
 from reana_client.api.utils import get_content_disposition_filename
 from reana_client.auth.command_login import current_access_token
-from reana_client.config import ERROR_MESSAGES, tls_verify
+from reana_client.config import (
+    CONNECT_TIMEOUT,
+    ERROR_MESSAGES,
+    REPLY_TIMEOUT,
+    tls_verify,
+)
 from reana_client.errors import FileDeletionError, FileUploadError
 from reana_client.utils import is_regular_path, is_uuid_v4
 from reana_commons.api_client import get_current_api_client
@@ -49,8 +54,8 @@ from werkzeug.local import LocalProxy
 # which carry the bearer token and request bodies such as secret values.
 logging.getLogger("bravado.client").setLevel(logging.INFO)
 
-FILE_TRANSFER_TIMEOUT = (30, 300)
-"""Connect/read timeout used for potentially large workspace transfers."""
+FILE_TRANSFER_TIMEOUT = (CONNECT_TIMEOUT, REPLY_TIMEOUT)
+"""Connect/read timeout used for potentially large workspace uploads."""
 
 
 def _get_current_reana_server_api_client():
@@ -76,8 +81,7 @@ def _get_current_reana_server_api_client():
 
 current_rs_api_client = LocalProxy(_get_current_reana_server_api_client)
 
-_TRANSFER_REQUEST_OPTIONS = {"connect_timeout": 10, "timeout": 300}
-_CONTROL_REQUEST_OPTIONS = {"connect_timeout": 10, "timeout": 300}
+_REQUEST_OPTIONS = {"connect_timeout": CONNECT_TIMEOUT, "timeout": REPLY_TIMEOUT}
 
 _MIGRATION_HINT = (
     "Write a raw reana.yaml specification, declare any loader dependencies "
@@ -186,7 +190,7 @@ def _remaining_file_length(source):
 
 def _auth_request_options(access_token):
     """Return bravado request options carrying bearer authentication."""
-    return {"headers": _auth_headers(access_token)}
+    return {**_REQUEST_OPTIONS, "headers": _auth_headers(access_token)}
 
 
 def _as_dict(response):
@@ -427,7 +431,7 @@ def _require_workflow_specification_bundles():
         ``workflow-specification-bundles-v1``.
     """
     response, _http_response = current_rs_api_client.api.ping(
-        _request_options=_CONTROL_REQUEST_OPTIONS
+        _request_options=_REQUEST_OPTIONS
     ).result()
     capabilities = (response or {}).get("api_capabilities") or []
     if WORKFLOW_SPECIFICATION_BUNDLES_CAPABILITY in capabilities:
@@ -505,10 +509,7 @@ def _post_spec_members(operation_id, members, access_token, params):
         operation = getattr(current_rs_api_client.api, operation_id)
         return operation(
             bundle=("validation-bundle.zip", archive),
-            _request_options={
-                **_TRANSFER_REQUEST_OPTIONS,
-                **_auth_request_options(access_token),
-            },
+            _request_options=_auth_request_options(access_token),
             **params,
         ).result()
 
@@ -700,10 +701,7 @@ def start_workflow(workflow, access_token, parameters):
     """
     try:
         response, http_response = current_rs_api_client.api.start_workflow(
-            _request_options={
-                **_CONTROL_REQUEST_OPTIONS,
-                **_auth_request_options(access_token),
-            },
+            _request_options=_auth_request_options(access_token),
             workflow_id_or_name=workflow,
             parameters=parameters,
         ).result()
@@ -758,10 +756,7 @@ def restart_workflow(workflow, replacement, access_token, parameters):
                 workflow_id_or_name=workflow,
                 replacement=(os.path.basename(replacement), bounded_specification),
                 parameters=json.dumps(parameters),
-                _request_options={
-                    **_TRANSFER_REQUEST_OPTIONS,
-                    **_auth_request_options(access_token),
-                },
+                _request_options=_auth_request_options(access_token),
             ).result()
     except HTTPError as error:
         raise Exception(error.response.json()["message"])
@@ -878,10 +873,7 @@ def download_file(workflow, file_name, access_token):
         _response, http_response = current_rs_api_client.api.download_file(
             workflow_id_or_name=workflow,
             file_name=file_name,
-            _request_options={
-                **_TRANSFER_REQUEST_OPTIONS,
-                **_auth_request_options(access_token),
-            },
+            _request_options=_auth_request_options(access_token),
         ).result()
         if "Content-Disposition" in http_response.headers:
             file_name = get_content_disposition_filename(

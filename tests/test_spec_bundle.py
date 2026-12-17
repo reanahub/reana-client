@@ -48,7 +48,7 @@ def test_start_workflow_uses_bounded_request_options(monkeypatch):
 
     assert start_workflow("analysis", "token", {}) == {"status": "queued"}
     assert captured["_request_options"] == {
-        "connect_timeout": 10,
+        "connect_timeout": 30,
         "timeout": 300,
         "headers": {"Authorization": "Bearer token"},
     }
@@ -216,7 +216,7 @@ def test_post_streams_one_uncompressed_zip(
         assert archive.getinfo("reana.yaml").compress_type == zipfile.ZIP_STORED
     assert captured["filename"] == "validation-bundle.zip"
     assert captured["_request_options"] == {
-        "connect_timeout": 10,
+        "connect_timeout": 30,
         "timeout": 300,
         "headers": {"Authorization": "Bearer token"},
     }
@@ -397,7 +397,7 @@ def test_download_file_uses_generated_operation(monkeypatch):
         workflow_id_or_name="workflow.1",
         file_name="requested.txt",
         _request_options={
-            "connect_timeout": 10,
+            "connect_timeout": 30,
             "timeout": 300,
             "headers": {"Authorization": "Bearer token"},
         },

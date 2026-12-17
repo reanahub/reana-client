@@ -481,7 +481,9 @@ def test_move_files(client_config):
 
             mock_client.api.move_files.assert_called_once_with(
                 _request_options={
-                    "headers": {"Authorization": f"Bearer {reana_token}"}
+                    "connect_timeout": 30,
+                    "timeout": 300,
+                    "headers": {"Authorization": f"Bearer {reana_token}"},
                 },
                 source=source,
                 target=target,
@@ -745,8 +747,7 @@ def test_transport_failure_does_not_skip_remaining_files(
     assert mock_function.call_count == 2
     assert result.exit_code == 1
     assert success in result.output
-    assert f"{failure}: Could not connect to https://reana.example.org" in result.output
-    assert "The connection timed out" in result.output
+    assert f"{failure}: REANA server sent no data for 5 minutes" in result.output
 
 
 def test_download_rejects_parent_directory_server_file_name(client_config, tmp_path):

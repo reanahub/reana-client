@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import shlex
+import socket
 import sys
 import time
 import re
@@ -21,6 +22,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import click
 import requests
 import tablib
+import urllib3
 from click.core import ParameterSource
 
 from reana_commons.utils import click_table_printer
@@ -38,6 +40,7 @@ from reana_client.config import (
     CLI_LOGS_FOLLOW_MIN_INTERVAL,
     CLI_LOGS_FOLLOW_DEFAULT_INTERVAL,
     MAX_RUN_LABELS_SHOWN,
+    REPLY_TIMEOUT,
     selected_server,
     server_description,
 )
@@ -183,11 +186,48 @@ def access_token_check(
     return access_token
 
 
+def _describe_seconds(seconds: int) -> str:
+    """Spell a duration in seconds out for users, in minutes where whole."""
+    count, unit = (
+        (seconds // 60, "minute") if seconds % 60 == 0 else (seconds, "second")
+    )
+    return f"{count} {unit}" if count == 1 else f"{count} {unit}s"
+
+
+def _server_stopped_replying(error: requests.RequestException) -> bool:
+    """Tell whether the server accepted the request but then sent no data."""
+    causes, pending, seen = [], [error], set()
+    while pending:
+        cause = pending.pop()
+        if not isinstance(cause, BaseException) or id(cause) in seen:
+            continue
+        seen.add(id(cause))
+        causes.append(cause)
+        pending.extend([cause.__cause__, cause.__context__, *cause.args])
+    # A TLS handshake that does not complete is reported as a read timeout too,
+    # but the connection was never established.
+    if any(
+        isinstance(cause, socket.timeout) and "handshake" in str(cause)
+        for cause in causes
+    ):
+        return False
+    # A timeout while reading the reply body surfaces as a ConnectionError.
+    return any(
+        isinstance(
+            cause,
+            (requests.exceptions.ReadTimeout, urllib3.exceptions.ReadTimeoutError),
+        )
+        for cause in causes
+    )
+
+
 def transport_error_message(error: requests.RequestException) -> str:
     """Explain a failed request to the active server without exposing its details."""
     from reana_client.utils import get_api_url
 
     server = get_api_url()
+    if _server_stopped_replying(error):
+        return f"REANA server sent no data for {_describe_seconds(REPLY_TIMEOUT)}"
     if isinstance(error, requests.exceptions.JSONDecodeError):
         # The server did answer, but for example with a proxy error page.
         return (

@@ -19,7 +19,10 @@ from reana_client.cli.utils import (
 )
 
 import json
+import socket
 from unittest.mock import Mock, patch
+
+import requests
 
 import click
 import tablib
@@ -644,3 +647,33 @@ def test_log_command_params_redacts_the_access_token(caplog):
 
     assert "header.payload.signature" not in caplog.text
     assert "[REDACTED]" in caplog.text
+
+
+@pytest.fixture
+def silent_server():
+    """Return the address of a server that accepts connections but sends nothing."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    # The kernel completes connections in the backlog without accept().
+    listener.listen(8)
+    yield "127.0.0.1:{}".format(listener.getsockname()[1])
+    listener.close()
+
+
+@pytest.mark.parametrize(
+    "scheme, timeout, expected",
+    [
+        ("http", (5, 0.2), "REANA server sent no data for 5 minutes"),
+        # A TLS handshake that never completes is a connection failure.
+        ("https", (0.2, 5), "The connection timed out"),
+    ],
+)
+def test_transport_error_message_tells_stalls_from_connection_timeouts(
+    scheme, timeout, expected, silent_server, monkeypatch
+):
+    """Test that only a server that connected and then went silent is a stall."""
+    url = "{}://{}".format(scheme, silent_server)
+    monkeypatch.setattr("reana_client.utils.get_api_url", lambda: url)
+    with pytest.raises(requests.RequestException) as error:
+        requests.get(url + "/api/you", timeout=timeout)
+    assert expected in cli_utils.transport_error_message(error.value)

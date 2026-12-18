@@ -459,7 +459,7 @@ def key_value_to_dict(ctx, param, value):
     :returns: A dictionary representation of the given options.
     """
     try:
-        return dict(op.split("=") for op in value)
+        return dict(op.split("=", 1) for op in value)
     except ValueError:
         display_message(
             'Input parameter "{0}" is not valid. '

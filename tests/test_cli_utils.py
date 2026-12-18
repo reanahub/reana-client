@@ -425,6 +425,10 @@ def test_key_value_to_dict_valid_and_invalid():
         "a": "1",
         "b": "2",
     }
+    # Everything after the first equals sign is the value, unchanged.
+    assert cli_utils.key_value_to_dict(
+        None, None, ("expr=x=1,y", 'name="x"', "empty=")
+    ) == {"expr": "x=1,y", "name": '"x"', "empty": ""}
 
     with patch.object(cli_utils, "display_message") as dm:
         with pytest.raises(SystemExit) as e:

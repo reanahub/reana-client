@@ -7,7 +7,6 @@
 # under the terms of the MIT License; see LICENSE file for more details.
 """Manage saved server records independently of authentication."""
 
-import logging
 import os
 from contextlib import contextmanager
 
@@ -118,10 +117,6 @@ def remove_server(server_url, local_only=False):
                 verify = resolve_tls_verify(entry, server_url=server)
             else:
                 verify = os.getenv(CA_CERTS_ENV) or True
-            if verify is False:
-                logging.warning(
-                    "TLS certificate verification is disabled for %s.", server
-                )
             # Bind diagnostics to the argument, using the policy already resolved
             # under the lock. Revocation must not reopen the credential store.
             with connection_scope(server, source="server-remove argument"):

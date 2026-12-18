@@ -35,6 +35,22 @@ def invoke(*args):
     return result.output
 
 
+@pytest.mark.parametrize(
+    ("options", "warned"),
+    [(["--no-tls-verify"], True), ([], False), (["--tls-verify"], False)],
+)
+def test_server_add_warns_when_tls_verification_is_disabled(
+    offline, streams_runner, options, warned
+):
+    """Saving a server without verification warns once, on standard error."""
+    result = streams_runner().invoke(cli, ["server-add", "b.example", *options])
+    assert result.exit_code == 0, result.output
+    assert "Saved REANA server: https://b.example" in result.stdout
+    hint = "reana-client login --server https://b.example --tls-verify"
+    assert (hint in result.stderr) is warned
+    assert hint not in result.stdout
+
+
 def test_offline_server_lifecycle(offline):
     """Add/list/select/remove never authenticate or implicitly select a server."""
     assert "No saved REANA servers" in invoke("server-list")

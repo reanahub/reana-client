@@ -10,10 +10,13 @@
 import logging
 import os
 import time
+import warnings
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+import urllib3
+from mock import Mock
 
 from reana_client import config
 from reana_client.auth import oidc
@@ -1231,23 +1234,41 @@ def test_tls_verify_uses_ca_bundle_over_saved_choice(client_config, monkeypatch)
     assert config.tls_verify() == "/etc/reana/ca.pem"
 
 
-def test_tls_verify_warns_once_when_disabled(monkeypatch, caplog, client_config):
-    """Warn once when server verification is disabled and never for strict TLS."""
+def test_tls_verify_does_not_warn_when_disabled(
+    monkeypatch, caplog, capsys, client_config
+):
+    """Commands do not warn about verification that the user disabled."""
     monkeypatch.delenv(config.CA_CERTS_ENV, raising=False)
-    monkeypatch.setattr(config, "_tls_warning_emitted", False)
     client_config("https://reana.example.org", verify=False)
 
     assert config.tls_verify_strict() is True
+    assert config.tls_verify() is False
+    assert config.tls_verify() is False
     assert not caplog.records
-    assert config.tls_verify() is False
-    assert config.tls_verify() is False
-    assert (
-        sum(
-            "TLS certificate verification is disabled for" in r.message
-            for r in caplog.records
+    assert capsys.readouterr() == ("", "")
+
+
+def test_revocation_without_tls_verification_is_quiet(monkeypatch):
+    """Revoking credentials does not print urllib3's insecure-request warning."""
+
+    def post(*args, **kwargs):
+        assert kwargs["verify"] is False
+        warnings.warn("insecure", urllib3.exceptions.InsecureRequestWarning)
+        return Mock(status_code=200)
+
+    monkeypatch.setattr(oidc.requests, "post", post)
+    entry = {
+        "client_id": "reana-cli",
+        "refresh_token": "refresh",
+        "revocation_endpoint": "https://reana.example.org/revoke",
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert (
+            oidc.revoke_credentials("https://reana.example.org", entry, verify=False)
+            is None
         )
-        == 1
-    )
+    assert not caught
 
 
 @pytest.mark.parametrize("ca_bundle", [None, "/etc/reana/ca.pem"])

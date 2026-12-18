@@ -41,6 +41,42 @@ def isolated_store(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.mark.parametrize(
+    ("server_url", "argument"),
+    [
+        ("https://reana.example.org", "https://reana.example.org"),
+        ("https://[::1]:30443", "'https://[::1]:30443'"),
+    ],
+)
+def test_tls_disabled_warning_quotes_server_url(server_url, argument):
+    """The suggested command works when pasted into a shell, also for IPv6."""
+    assert f"login --server {argument} --tls-verify" in config.tls_disabled_warning(
+        server_url
+    )
+
+
+def test_login_warns_while_tls_verification_is_disabled(monkeypatch, streams_runner):
+    """Login is the one command that warns about disabled verification."""
+
+    def login(server, callback_port=None):
+        return oidc._store_token_response(
+            server, METADATA, {"access_token": "a.b.c", "refresh_token": "r"}
+        )
+
+    monkeypatch.setattr(commands, "_browser_login", login)
+    hint = f"reana-client login --server {SERVER} --tls-verify"
+    for options, warned in [
+        (["--no-tls-verify"], True),
+        ([], True),  # later logins inherit the saved choice
+        (["--tls-verify"], False),
+    ]:
+        result = streams_runner().invoke(cli, ["login", "--server", SERVER, *options])
+        assert result.exit_code == 0, result.output
+        assert f"Logged in to {SERVER}" in result.stdout
+        assert (hint in result.stderr) is warned, (options, result.stderr)
+        assert hint not in result.stdout
+
+
 @pytest.mark.parametrize("server_flag", ["--server", "--server-url"])
 def test_login_saves_tls_only_on_success(server_flag, monkeypatch):
     """The first request sees the override, which becomes the later default."""

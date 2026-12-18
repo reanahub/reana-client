@@ -24,7 +24,13 @@ from reana_client.auth.oidc import (
 from reana_client.auth.storage import CredentialStoreError
 from reana_client.auth.storage import get_active_server, normalize_server_url
 from reana_client.cli.utils import add_access_token_options, check_connection
-from reana_client.config import JSON, NO_SERVER, connection_scope, tls_status
+from reana_client.config import (
+    JSON,
+    NO_SERVER,
+    connection_scope,
+    tls_disabled_warning,
+    tls_status,
+)
 from reana_client.printer import display_message
 from reana_client.utils import build_cpu_quota_period_info
 from reana_client.version import __version__
@@ -114,14 +120,15 @@ def login(
         selected = normalize_server_url(selected)
         choice = True if tls_verify else False if no_tls_verify else None
         with connection_scope(selected, choice, source):
-            resolve_tls(selected, warn=False)
+            resolve_tls(selected)
             if headless:
                 _device_login(selected)
             else:
                 _browser_login(selected, callback_port)
-            display_message(
-                f"Logged in to {selected}\nTLS verification: {tls_status(selected)}"
-            )
+            status = tls_status(selected)
+            display_message(f"Logged in to {selected}\nTLS verification: {status}")
+            if status == "disabled":
+                display_message(tls_disabled_warning(selected), msg_type="warning")
     except (AuthenticationError, CredentialStoreError, ValueError) as e:
         message = str(e)
         if isinstance(e, AuthenticationError) and selected and selected not in message:
@@ -343,6 +350,8 @@ def server_add(ctx, url, tls_verify, no_tls_verify):
         choice = True if tls_verify else False if no_tls_verify else None
         server = add_server(url, choice)
         display_message(f"Saved REANA server: {server} (not selected)")
+        if choice is False:
+            display_message(tls_disabled_warning(server), msg_type="warning")
     except (CredentialStoreError, ValueError, OSError) as error:
         display_message(str(error), msg_type="error")
         ctx.exit(1)

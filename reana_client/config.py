@@ -8,7 +8,7 @@
 """REANA client configuration."""
 
 import os
-import logging
+import shlex
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Union
@@ -24,9 +24,6 @@ CA_CERTS_ENV = "REANA_SERVER_CA_CERTS"
 
 TLS_VERIFY_ENV = "REANA_SERVER_TLS_VERIFY"
 """Retired verification variable, retained only for migration diagnostics."""
-
-_LOGGER = logging.getLogger(__name__)
-_tls_warning_emitted = False
 
 
 _connection = ContextVar("reana_connection", default=None)
@@ -57,7 +54,6 @@ def connection_scope(server_url=None, verify=None, source=None):
             "verify": verify,
             "source": source,
             "policies": {},
-            "warned": set(),
         }
     )
     try:
@@ -100,8 +96,12 @@ def requested_tls_verify(server_url):
     return state["verify"] if state and state["server"] == server_url else None
 
 
-def tls_verify(server_url=None, warn=True) -> Union[bool, str]:
-    """Resolve the effective per-server policy, with CA trust taking precedence."""
+def tls_verify(server_url=None) -> Union[bool, str]:
+    """Resolve the effective per-server policy, with CA trust taking precedence.
+
+    Commands do not warn about disabled verification, since the user chose it
+    at login or when saving the server; see :func:`tls_disabled_warning`.
+    """
     from reana_client.auth.storage import get_active_server, get_server_entry
 
     check_retired_environment()
@@ -117,17 +117,18 @@ def tls_verify(server_url=None, warn=True) -> Union[bool, str]:
         )
         policies[server_url] = resolve_tls_verify(entry, explicit, server_url)
     policy = policies[server_url]
-    if warn and policy is False:
-        global _tls_warning_emitted
-        warned = state["warned"] if state else set()
-        if server_url not in warned and (state is not None or not _tls_warning_emitted):
-            _LOGGER.warning(
-                "TLS certificate verification is disabled for %s.", server_url
-            )
-            warned.add(server_url)
-            _tls_warning_emitted = True
+    if policy is False:
         urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     return policy
+
+
+def tls_disabled_warning(server_url):
+    """Describe disabled verification when the user saves this choice."""
+    return (
+        f"TLS certificate verification is disabled for {server_url} and stays "
+        "disabled for all commands. To enable it, run "
+        f"`reana-client login --server {shlex.quote(server_url)} --tls-verify`."
+    )
 
 
 def resolve_tls_verify(entry, explicit=None, server_url=None):
@@ -152,7 +153,7 @@ def resolve_tls_verify(entry, explicit=None, server_url=None):
 
 def tls_status(server_url=None):
     """Describe effective verification, including any CA bundle override."""
-    policy = tls_verify(server_url, warn=False)
+    policy = tls_verify(server_url)
     return "disabled" if policy is False else "enabled"
 
 

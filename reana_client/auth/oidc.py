@@ -20,6 +20,7 @@ from typing import Callable, Dict, Optional, Tuple
 from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 import requests
+import urllib3
 
 from reana_client.auth.storage import (
     CREDENTIAL_EPOCH_FIELD,
@@ -344,7 +345,7 @@ def _ping_server(server_url: str) -> Optional[Dict]:
             urljoin(server_url + "/", PING_PATH.lstrip("/")),
             timeout=30,
             allow_redirects=False,
-            verify=tls_verify(server_url, warn=False),
+            verify=tls_verify(server_url),
         )
         payload = response.json() if 200 <= response.status_code < 300 else None
     except (requests.RequestException, ValueError):
@@ -1092,6 +1093,10 @@ def revoke_credentials(server_url, server_entry, verify=None):
     if refresh_token and revocation_endpoint:
         try:
             _validate_oidc_https_urls({"revocation_endpoint": revocation_endpoint})
+            if verify is None:
+                verify = tls_verify_for_url(server_url, revocation_endpoint)
+            if verify is False:
+                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
             response = requests.post(
                 revocation_endpoint,
                 data={
@@ -1101,11 +1106,7 @@ def revoke_credentials(server_url, server_entry, verify=None):
                 },
                 timeout=30,
                 allow_redirects=False,
-                verify=(
-                    tls_verify_for_url(server_url, revocation_endpoint)
-                    if verify is None
-                    else verify
-                ),
+                verify=verify,
             )
             if 300 <= response.status_code < 400:
                 # Do not include a Location URL that may contain credentials.

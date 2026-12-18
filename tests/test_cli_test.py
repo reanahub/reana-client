@@ -396,15 +396,19 @@ def test_test_all_scenarios_fail(
     ),
 )
 def test_test_some_scenarios_pass(
-    mock_workflow_status, mock_parse_and_run_tests, client_config
+    mock_workflow_status, mock_parse_and_run_tests, client_config, streams_runner
 ):
     """Test test command when some tests pass and some fail."""
     env = client_config("localhost")
-    runner = CliRunner(env=env)
+    runner = streams_runner(env=env)
     with runner.isolated_filesystem():
         result = runner.invoke(
             cli,
             ["test", "-w", "myanalysis", "-n", "test_analysis.feature", "-t", "000000"],
         )
-        assert "SUCCESS" in result.output and "ERROR" in result.output
+        # Failed scenarios are results too, so they stay on standard output.
+        assert "SUCCESS" in result.stdout and "ERROR" in result.stdout
+        assert "1 passed, 1 failed" in result.stdout
+        assert "Testing file" in result.stderr
+        assert "Testing file" not in result.stdout
         assert result.exit_code == 1

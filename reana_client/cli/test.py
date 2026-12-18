@@ -136,7 +136,7 @@ def test(ctx, workflow, test_files, access_token):
     failed = 0
     data_fetcher = DataFetcherClient(access_token)
     for test_file in test_files:
-        click.echo("\n", nl=False)
+        click.echo("\n", nl=False, err=True)
         display_message(f'Testing file "{test_file}"...', msg_type="info")
         try:
             results = parse_and_run_tests(test_file, workflow_name, data_fetcher)
@@ -155,8 +155,12 @@ def test(ctx, workflow, test_files, access_token):
 
         for scenario in results[1]:
             if scenario.result == AnalysisTestStatus.failed:
+                # Failed scenarios are results too, so keep them on stdout.
                 display_message(
-                    f'Scenario "{scenario.scenario}"', msg_type="error", indented=True
+                    f'Scenario "{scenario.scenario}"',
+                    msg_type="error",
+                    indented=True,
+                    err=False,
                 )
                 failed += 1
             else:

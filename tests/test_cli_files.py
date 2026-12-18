@@ -117,6 +117,21 @@ def test_list_files_url(client_config):
             assert response["items"][0]["name"] in result.output
 
 
+@pytest.mark.parametrize("options", [["--json", "--url"], ["--url", "--json"]])
+def test_list_files_refuses_json_with_url(options, client_config, streams_runner):
+    """Test that ls refuses --json together with --url in either order."""
+    runner = streams_runner(env=client_config("localhost"))
+    with runner.isolation():
+        with patch("reana_client.api.client.current_rs_api_client") as api:
+            result = runner.invoke(
+                cli, ["ls", "-t", "000000", "--workflow", "mytest", *options]
+            )
+    assert result.exit_code == 1
+    assert "--json and --url cannot be used together" in result.stderr
+    assert result.stdout == ""
+    api.api.get_files.assert_not_called()
+
+
 def test_download_file(client_config):
     """Test file downloading."""
     response = "Content of file to download"

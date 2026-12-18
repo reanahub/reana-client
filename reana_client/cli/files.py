@@ -34,7 +34,7 @@ from reana_client.cli.utils import (
     parse_filter_parameters,
     transport_error_message,
 )
-from reana_client.config import JSON, STD_OUTPUT_CHAR, URL
+from reana_client.config import JSON, STD_OUTPUT_CHAR
 from reana_client.errors import FileDeletionError
 from reana_client.utils import is_regular_path, is_safe_download_file_name
 
@@ -62,16 +62,16 @@ def files_group(ctx):
 )
 @click.option(
     "--json",
-    "output_format",
-    flag_value="json",
-    default=None,
+    "json_format",
+    is_flag=True,
+    default=False,
     help="Get output in JSON format.",
 )
 @click.option(
     "--url",
-    "output_format",
-    flag_value="url",
-    default=None,
+    "url_format",
+    is_flag=True,
+    default=False,
     help="Get URLs of output files.",
 )
 @click.option(
@@ -93,7 +93,8 @@ def get_files(
     workflow,
     _format,
     filters,
-    output_format,
+    json_format,
+    url_format,
     filename,
     access_token,
     page,
@@ -116,6 +117,11 @@ def get_files(
     from reana_client.api.client import current_rs_api_client, list_files
 
     log_command_params(ctx)
+
+    if json_format and url_format:
+        display_message("--json and --url cannot be used together.", msg_type="error")
+        sys.exit(1)
+    output_format = JSON if json_format else None
 
     search_filter = None
     headers = ["name", "size", "last-modified"]
@@ -152,7 +158,7 @@ def get_files(
                             workflow_id_or_name=workflow, file_name=file_["name"]
                         )
                     )
-            if output_format == URL:
+            if url_format:
                 display_message("\n".join(urls))
             else:
                 display_formatted_output(data, headers, _format, output_format)

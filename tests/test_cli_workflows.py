@@ -1262,6 +1262,22 @@ def test_get_workflow_logs(client_config):
             assert json_response["workflow_logs"] in "workflow logs test"
 
 
+def test_workflow_logs_refuses_json_with_follow(client_config, streams_runner):
+    """Test that logs refuses --json together with --follow."""
+    env = client_config("localhost")
+    runner = streams_runner(env=env)
+    with runner.isolation():
+        with patch("reana_client.api.client.current_rs_api_client") as api:
+            result = runner.invoke(
+                cli,
+                ["logs", "-t", "000000", "-w", "myanalysis", "--json", "--follow"],
+            )
+    assert result.exit_code == 1
+    assert "--json and --follow cannot be used together" in result.stderr
+    assert result.stdout == ""
+    api.api.get_workflow_logs.assert_not_called()
+
+
 def test_follow_job_logs(client_config):
     """Test follow job logs."""
     logs = {
@@ -1503,7 +1519,11 @@ def test_workflow_input_parameters(client_config):
     ],
 )
 def test_open_interactive_session(
-    interactive_session_type, reana_info, is_autoclosure_message_expected, client_config
+    interactive_session_type,
+    reana_info,
+    is_autoclosure_message_expected,
+    client_config,
+    streams_runner,
 ):
     """Test opening an interactive session."""
     status_code = 200
@@ -1515,7 +1535,7 @@ def test_open_interactive_session(
     mock_http_response.status_code = status_code
     mock_response = response
     reana_token = "000000"
-    runner = CliRunner(env=env)
+    runner = streams_runner(env=env)
     with runner.isolation():
         with patch(
             "reana_client.api.client.current_rs_api_client",
@@ -1542,10 +1562,12 @@ def test_open_interactive_session(
                     interactive_session_type,
                 ],
             )
-            assert expected_url_session in result.output
-            assert "?token=notebook-secret" in result.output
+            assert expected_url_session in result.stdout
+            assert "?token=notebook-secret" in result.stdout
+            assert "It could take several minutes" in result.stderr
+            assert "It could take several minutes" not in result.stdout
             if is_autoclosure_message_expected:
-                assert expected_auto_closure_message in result.output
+                assert expected_auto_closure_message in result.stderr
             else:
                 assert expected_auto_closure_message not in result.output
 
@@ -2083,7 +2105,7 @@ def test_share_status_workflow_json_success(client_config):
             assert by_email["alice@example.org"]["valid_until"] is None
 
 
-def test_share_status_workflow_json_empty(client_config):
+def test_share_status_workflow_json_empty(client_config, streams_runner):
     """Test share-status --json outputs valid JSON when workflow is not shared."""
     status_code = 200
     response = {
@@ -2095,7 +2117,7 @@ def test_share_status_workflow_json_empty(client_config):
     mock_http_response = Mock()
     mock_http_response.status_code = status_code
     reana_token = "000000"
-    runner = CliRunner(env=env)
+    runner = streams_runner(env=env)
     with runner.isolation():
         with patch(
             "reana_client.api.client.current_rs_api_client",
@@ -2113,7 +2135,7 @@ def test_share_status_workflow_json_empty(client_config):
                 ],
             )
             assert result.exit_code == 0
-            parsed = json.loads(result.output)
+            parsed = json.loads(result.stdout)
             assert parsed == []
 
 

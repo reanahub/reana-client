@@ -16,6 +16,8 @@ import pytest
 from typing import Dict
 from unittest.mock import Mock
 
+from click.testing import CliRunner
+
 from reana_commons.config import WORKFLOW_SPECIFICATION_BUNDLES_CAPABILITY
 
 
@@ -321,6 +323,20 @@ def spec_without_inputs():
             ],
         }
     }
+
+
+@pytest.fixture()
+def streams_runner():
+    """Return a factory of Click runners that keep standard error apart."""
+
+    def make(**kwargs):
+        try:
+            return CliRunner(mix_stderr=False, **kwargs)
+        except TypeError:
+            # Click 8.2 and later always keep standard error apart.
+            return CliRunner(**kwargs)
+
+    return make
 
 
 @pytest.fixture(autouse=True)

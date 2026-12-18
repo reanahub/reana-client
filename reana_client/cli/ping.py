@@ -136,7 +136,8 @@ def _browser_login(server_url, callback_port=None):
     def display_url(authorization_url):
         display_message(
             "Opening your browser to authenticate. If it does not open "
-            f"automatically, visit:\n{authorization_url}"
+            f"automatically, visit:\n{authorization_url}",
+            err=True,
         )
 
     login_with_loopback(server_url, display_url, callback_port=callback_port)
@@ -150,13 +151,15 @@ def _device_login(server_url):
         if verification_uri_complete:
             display_message(
                 "Open the following URL to authenticate:\n"
-                f"{verification_uri_complete}"
+                f"{verification_uri_complete}",
+                err=True,
             )
         else:
             display_message(
                 "Open the following URL to authenticate:\n"
                 f"{device_response.get('verification_uri')}\n"
-                f"Code: {device_response.get('user_code')}"
+                f"Code: {device_response.get('user_code')}",
+                err=True,
             )
 
     login_with_device_flow(server_url, display_device_prompt)

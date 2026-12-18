@@ -517,6 +517,22 @@ def test_output_user_friendly_logs_empty_service_logs(capsys):
     assert "Service: dask-service-123" not in out
 
 
+def test_output_user_friendly_logs_keeps_empty_logs_notes_on_stdout(capsys):
+    """Notes about empty logs belong to the report, next to their headings."""
+    workflow_logs = {
+        "workflow_logs": "ENGINE LOG\n",
+        "job_logs": {"1": {"job_name": "step1", "logs": "", "status": "finished"}},
+        "service_logs": {"dask-service-123": [{"component": "scheduler"}]},
+    }
+
+    cli_utils.output_user_friendly_logs(workflow_logs, steps=None)
+
+    out, err = capsys.readouterr()
+    assert "Step step1 emitted no logs." in out
+    assert "Component scheduler emitted no logs." in out
+    assert err == ""
+
+
 def test_retrieve_workflow_logs_calls_output_user_friendly_logs(monkeypatch):
     payload = {
         "workflow_logs": "W",

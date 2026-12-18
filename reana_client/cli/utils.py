@@ -557,9 +557,11 @@ def output_user_friendly_logs(workflow_logs, steps):
                     click.secho(f"{leading_mark} Logs:", fg="yellow")
                     click.secho(content)
                 else:
+                    # Part of the log report, so keep it on stdout.
                     display_message(
                         f"Component {component} emitted no logs.",
                         msg_type="info",
+                        err=False,
                     )
 
     returned_step_names = set(
@@ -608,9 +610,11 @@ def output_user_friendly_logs(workflow_logs, steps):
                 )
                 click.secho(logs_output)
             else:
+                # Part of the log report, so keep it on stdout.
                 display_message(
                     f"Step {job_name_or_id} emitted no logs.",
                     msg_type="info",
+                    err=False,
                 )
 
 

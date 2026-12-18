@@ -626,7 +626,7 @@ def workflow_start(
                             get_files,
                             workflow=workflow,
                             access_token=access_token,
-                            output_format="url",
+                            url_format=True,
                             human_readable_or_raw="raw",
                         )
         except requests.RequestException:
@@ -959,9 +959,9 @@ def workflow_logs(
 
     if json_format and follow:
         display_message(
-            "Ignoring --json as it cannot be used together with --follow.",
-            msg_type="warning",
+            "--json and --follow cannot be used together.", msg_type="error"
         )
+        sys.exit(1)
 
     available_filters = {
         "step": "job_name",
@@ -1741,7 +1741,8 @@ def workflow_open_interactive_session(
                 fg="green",
             )
             display_message(
-                "It could take several minutes to start the interactive session."
+                "It could take several minutes to start the interactive session.",
+                err=True,
             )
             try:
                 reana_info = info(access_token)
@@ -1752,7 +1753,8 @@ def workflow_open_interactive_session(
                 max_inactivity_days = max_inactivity_days_entry.get("value")
                 if max_inactivity_days:
                     display_message(
-                        f"Please note that it will be automatically closed after {max_inactivity_days} days of inactivity."
+                        f"Please note that it will be automatically closed after {max_inactivity_days} days of inactivity.",
+                        err=True,
                     )
             except requests.RequestException as info_error:
                 logging.debug(error_message(info_error))

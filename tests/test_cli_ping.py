@@ -339,6 +339,58 @@ def test_login_passes_callback_port_to_browser_login(monkeypatch, arguments, exp
     assert login_with_loopback.call_args.args[0] == "https://reana.example.org"
 
 
+def test_login_prompts_on_standard_error(monkeypatch, streams_runner):
+    """The login prompt is for the user, not for programs reading the result."""
+    monkeypatch.delenv("REANA_CLIENT_LOGIN_LOOPBACK_PORT", raising=False)
+
+    def login_with_loopback(server_url, display_url, callback_port=None):
+        display_url("https://issuer.example.org/auth")
+
+    monkeypatch.setattr(
+        "reana_client.cli.ping.login_with_loopback", login_with_loopback
+    )
+    result = streams_runner().invoke(
+        cli, ["login", "--server-url", "https://reana.example.org"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "https://issuer.example.org/auth" in result.stderr
+    assert "https://issuer.example.org/auth" not in result.stdout
+    assert "Logged in to https://reana.example.org" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("device_response", "prompt"),
+    [
+        (
+            {"verification_uri_complete": "https://issuer.example.org/c"},
+            "https://issuer.example.org/c",
+        ),
+        (
+            {"verification_uri": "https://issuer.example.org/v", "user_code": "ABCD"},
+            "Code: ABCD",
+        ),
+    ],
+)
+def test_headless_login_prompts_on_standard_error(
+    monkeypatch, streams_runner, device_response, prompt
+):
+    """The device login prompt is for the user, not for programs."""
+
+    def login_with_device_flow(server_url, display_device_prompt):
+        display_device_prompt(device_response)
+
+    monkeypatch.setattr(
+        "reana_client.cli.ping.login_with_device_flow", login_with_device_flow
+    )
+    result = streams_runner().invoke(
+        cli, ["login", "--server-url", "https://reana.example.org", "--headless"]
+    )
+    assert result.exit_code == 0, result.output
+    assert prompt in result.stderr
+    assert prompt not in result.stdout
+    assert "Logged in to https://reana.example.org" in result.stdout
+
+
 @pytest.mark.parametrize("value", ["-1", "65536", "abc", "88.5"])
 def test_login_rejects_invalid_callback_port(monkeypatch, value):
     """Values outside 0-65535 are a usage error."""

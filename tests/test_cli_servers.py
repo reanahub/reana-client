@@ -229,6 +229,62 @@ def test_remove_missing_metadata_and_local_escape(offline):
     assert storage.load_config() == storage.empty_config()
 
 
+def test_server_saved_under_old_url_form_can_still_be_removed(offline):
+    """A saved server with a path is refused for use but can be removed."""
+    saved = "https://a.example/workflows"
+    config = storage.load_config()
+    config["servers"][saved] = {}
+    config["active_server"] = saved
+    storage.save_config(config)
+
+    for args, env in [
+        (["list"], {}),
+        (["list", "-t", "a.b.c"], {}),
+        (["status", "-w", "wf", "-t", "a.b.c"], {}),
+        (["list"], {"REANA_ACCESS_TOKEN": "a.b.c"}),
+    ]:
+        result = CliRunner(env=env).invoke(cli, args)
+        assert result.exit_code == 1, (args, result.output)
+        assert "reana-client server-remove URL" in result.output, args
+        assert not isinstance(result.exception, ValueError), args
+    result = CliRunner().invoke(cli, ["server-use", saved])
+    assert result.exit_code == 1
+    assert "address of the server only" in result.output
+
+    assert "Removed" in invoke("server-remove", saved)
+    assert storage.load_config() == storage.empty_config()
+
+
+@pytest.mark.parametrize("suffix", ["?foo=bar", "#top"])
+def test_remove_refuses_a_query_or_a_fragment(offline, suffix):
+    """Removal does not drop a query or fragment to match another server."""
+    storage.upsert_server_entry("https://a.example", {})
+    before = storage.load_config()
+    result = CliRunner().invoke(
+        cli, ["server-remove", "--local-only", "https://a.example" + suffix]
+    )
+    assert result.exit_code == 1
+    assert storage.load_config() == before
+
+
+def test_remove_prefers_the_exact_saved_key(offline):
+    """Removal deletes a key exactly as server-list shows it, even if odd."""
+    legacy = [
+        "https://host?",
+        "https://host:65536",
+        "https://:443",
+        "https://[fe80::1%25eth0]",
+        "https://m%C3%BCnich.example",
+    ]
+    config = storage.load_config()
+    for key in ["https://host", *legacy]:
+        config["servers"][key] = {}
+    storage.save_config(config)
+    for key in legacy:
+        assert "Removed" in invoke("server-remove", "--local-only", key)
+    assert list(storage.load_config()["servers"]) == ["https://host"]
+
+
 def test_remove_waits_for_rotated_token(monkeypatch):
     """Removal revokes the new token after a concurrent refresh finishes."""
     seed_revocation()

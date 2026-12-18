@@ -83,6 +83,12 @@ def test_credentials_are_stored_with_restrictive_permissions(tmp_path, monkeypat
         "https://reana.example.org"
     )
     assert normalize_server_url("http://LOCALHOST:5000/") == ("http://localhost:5000")
+    assert normalize_server_url("https://reana.example.org:30443//?#") == (
+        "https://reana.example.org:30443"
+    )
+    assert normalize_server_url("https://reana.example.org:65535") == (
+        "https://reana.example.org:65535"
+    )
     with pytest.raises(ValueError, match="must use HTTPS"):
         normalize_server_url("ftp://localhost/")
     assert load_config()["active_server"] == "https://reana.example.org"
@@ -111,13 +117,53 @@ def test_loopback_http_server_urls_match_go_client_policy(server_url, normalized
         "http://localhost.example.org:5000",
         "http://192.168.1.2:5000",
         "http://reana.example.org",
-        "http://[::1%25lo]:5000",
     ],
 )
 def test_non_loopback_http_server_urls_remain_rejected(server_url):
     """Test HTTP remains unavailable beyond explicitly local servers."""
     with pytest.raises(ValueError, match="must use HTTPS"):
         normalize_server_url(server_url)
+
+
+@pytest.mark.parametrize(
+    "server_url",
+    [
+        "https://:443",
+        "https://someuser:somepassword@",
+        "https://reana.example.org:",
+        "https://reana.example.org:0",
+        "https://reana.example.org:65536",
+        "https://reana.example.org:abc",
+        "https://reana example.org",
+        "https://[fe80::1%25eth0]",
+        "http://[::1%25lo]:5000",
+    ],
+)
+def test_malformed_server_urls_are_refused(server_url):
+    """Test a URL without a usable host or port is refused."""
+    with pytest.raises(ValueError):
+        normalize_server_url(server_url)
+
+
+@pytest.mark.parametrize(
+    "server_url",
+    [
+        "https://reana.example.org/workflows/123",
+        "https://reana.example.org/%2F",
+        "https://reana.example.org/;param",
+        "https://reana.example.org/?search=x",
+        "https://reana.example.org/#top",
+        "https://someuser:somepassword@reana.example.org",
+        "https://someuser@reana.example.org",
+    ],
+)
+def test_server_urls_must_be_top_level(server_url):
+    """Test a URL inside a server is refused without showing credentials."""
+    with pytest.raises(ValueError) as error:
+        normalize_server_url(server_url)
+    message = str(error.value)
+    assert message.endswith("such as https://reana.example.org")
+    assert "someuser" not in message and "somepassword" not in message
 
 
 def test_go_loopback_credentials_can_be_loaded(tmp_path, monkeypatch):

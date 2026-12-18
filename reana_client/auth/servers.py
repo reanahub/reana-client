@@ -102,7 +102,7 @@ def _removal_lock(server):
 
 def remove_server(server_url, local_only=False):
     """Revoke then forget a server, retaining the record on revocation failure."""
-    server = storage.normalize_server_url(server_url)
+    server = storage.saved_server_key(server_url)
     with _removal_lock(server), storage.credential_store_lock():
         config = storage.load_config()
         _require_server(config, server)

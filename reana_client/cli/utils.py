@@ -262,7 +262,11 @@ def check_connection(func):
     def wrapper(*args, **kwargs):
         from reana_client.utils import get_api_url
 
-        api_url = get_api_url()
+        try:
+            api_url = get_api_url()
+        except ValueError as error:
+            display_message(str(error), msg_type="error")
+            sys.exit(1)
         if not api_url:
             display_message(
                 NO_SERVER,

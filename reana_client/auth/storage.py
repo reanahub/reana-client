@@ -18,7 +18,7 @@ import threading
 import time
 from contextlib import contextmanager
 from typing import Dict, Optional
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlsplit
 
 try:  # POSIX advisory file locking; ``fcntl`` is unavailable on Windows.
     import fcntl
@@ -159,7 +159,12 @@ def _refresh_lock_path(server_url: str) -> str:
     completely unrelated server, even though both servers' credentials live
     in the same underlying config file.
     """
-    normalized_url = normalize_server_url(server_url)
+    try:
+        normalized_url = normalize_server_url(server_url)
+    except ValueError:
+        # A saved key that normalize_server_url no longer accepts, which
+        # server-remove must still be able to lock.
+        normalized_url = server_url
     server_hash = hashlib.sha256(normalized_url.encode("utf-8")).hexdigest()[:16]
     return "{}.refresh.{}.lock".format(os.path.abspath(get_config_path()), server_hash)
 
@@ -286,36 +291,75 @@ def credential_store_lock():
         lock_file.close()
 
 
-def normalize_server_url(server_url: str) -> str:
-    """Normalize server URL used as credential store key."""
+def _parse_server_url(server_url: str):
+    """Parse a server URL and check its scheme and host."""
     if not server_url:
         raise ValueError("REANA server URL is not set")
     server_url = server_url.strip()
     if "://" not in server_url:
         server_url = f"https://{server_url}"
-    parsed = urlparse(server_url)
-    if not parsed.scheme or not parsed.netloc:
+    parsed = urlsplit(server_url)
+    host = parsed.netloc.rpartition("@")[2]
+    # A "%" in the host is an IPv6 zone, such as [fe80::1%25eth0].
+    if (
+        not parsed.scheme
+        or not parsed.hostname
+        or "%" in host
+        or any(character.isspace() for character in parsed.netloc)
+    ):
         raise ValueError("REANA server URL must include scheme and host")
+    try:
+        port = parsed.port
+    except ValueError:
+        port = 0
+    if host.endswith(":") or port == 0:
+        raise ValueError("REANA server URL has an invalid port")
     scheme = parsed.scheme.lower()
     if scheme != "https" and not (
         scheme == "http" and _is_loopback_host(parsed.hostname)
     ):
         raise ValueError("REANA server URL must use HTTPS")
-    path = parsed.path.rstrip("/")
+    return parsed, scheme
+
+
+def normalize_server_url(server_url: str) -> str:
+    """Normalize server URL used as credential store key.
+
+    REANA runs only at the top level of a host, so the URL must not have a
+    path, credentials, a query or a fragment.
+    """
+    parsed, scheme = _parse_server_url(server_url)
     # DNS hostnames are case-insensitive; without lowercasing here, two
     # otherwise-identical server URLs differing only in host casing (e.g.
     # pasted from different sources) would normalize to different
     # credential-store keys instead of being recognized as the same server.
-    return urlunparse(
-        (
-            scheme,
-            parsed.netloc.lower(),
-            path,
-            "",
-            "",
-            "",
+    host = parsed.netloc.rpartition("@")[2].lower()
+    if (
+        "@" in parsed.netloc
+        or parsed.query
+        or parsed.fragment
+        or parsed.path.strip("/")
+    ):
+        # Show only the scheme and the host, never the credentials.
+        raise ValueError(
+            "REANA server URL must be the address of the server only, "
+            f"such as {scheme}://{host}"
         )
-    )
+    return f"{scheme}://{host}"
+
+
+def saved_server_key(server_url: str) -> str:
+    """Return the saved key that server-remove deletes.
+
+    This is the argument itself when a server is saved under exactly that
+    key, as server-list shows it, otherwise the normalized argument. This
+    also finds servers that earlier versions saved under a URL that is no
+    longer accepted.
+    """
+    server_url = (server_url or "").strip()
+    if server_url in load_config().get("servers", {}):
+        return server_url
+    return normalize_server_url(server_url)
 
 
 def get_config_path() -> str:
@@ -377,11 +421,17 @@ def get_active_server(config: Optional[Dict] = None) -> Optional[str]:
         return selected_server()
     config = config or load_config()
     active_server = config.get("active_server")
-    return (
-        bind_server(normalize_server_url(active_server), "saved login")
-        if active_server
-        else None
-    )
+    if not active_server:
+        return None
+    try:
+        normalized_url = normalize_server_url(active_server)
+    except ValueError as error:
+        raise ValueError(
+            f"The selected REANA server is no longer accepted: {error}. "
+            "Remove it with `reana-client server-remove URL`, using the URL "
+            "that `reana-client server-list` shows."
+        ) from error
+    return bind_server(normalized_url, "saved login")
 
 
 def get_server_entry(server_url: str, config: Optional[Dict] = None) -> Dict:

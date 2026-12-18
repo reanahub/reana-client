@@ -844,7 +844,7 @@ def test_workflows_shared_with_and_shared_by(client_config):
                     reana_token,
                 ],
             )
-            assert result.exit_code == 1
+            assert result.exit_code == 2
             assert (
                 "Please provide either --shared-by or --shared-with, not both"
                 in result.output
@@ -1272,7 +1272,7 @@ def test_workflow_logs_refuses_json_with_follow(client_config, streams_runner):
                 cli,
                 ["logs", "-t", "000000", "-w", "myanalysis", "--json", "--follow"],
             )
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "--json and --follow cannot be used together" in result.stderr
     assert result.stdout == ""
     api.api.get_workflow_logs.assert_not_called()

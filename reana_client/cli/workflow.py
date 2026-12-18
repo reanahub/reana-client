@@ -263,11 +263,9 @@ def workflows_list(  # noqa: C901
     from reana_client.api.client import get_workflows
 
     if shared_by and shared_with:
-        display_message(
-            "Please provide either --shared-by or --shared-with, not both.",
-            msg_type="error",
+        raise click.UsageError(
+            "Please provide either --shared-by or --shared-with, not both.", ctx=ctx
         )
-        sys.exit(1)
 
     log_command_params(ctx)
     type = "interactive" if sessions else "batch"
@@ -958,10 +956,7 @@ def workflow_logs(
     log_command_params(ctx)
 
     if json_format and follow:
-        display_message(
-            "--json and --follow cannot be used together.", msg_type="error"
-        )
-        sys.exit(1)
+        raise click.UsageError("--json and --follow cannot be used together.", ctx=ctx)
 
     available_filters = {
         "step": "job_name",

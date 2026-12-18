@@ -126,7 +126,7 @@ def test_list_files_refuses_json_with_url(options, client_config, streams_runner
             result = runner.invoke(
                 cli, ["ls", "-t", "000000", "--workflow", "mytest", *options]
             )
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "--json and --url cannot be used together" in result.stderr
     assert result.stdout == ""
     api.api.get_files.assert_not_called()

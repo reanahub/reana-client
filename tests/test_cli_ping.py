@@ -433,7 +433,7 @@ def test_login_rejects_headless_with_callback_port(monkeypatch, port):
             port,
         ],
     )
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "--headless and --callback-port cannot be used together" in result.output
     device_login.assert_not_called()
 

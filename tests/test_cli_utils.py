@@ -430,18 +430,8 @@ def test_key_value_to_dict_valid_and_invalid():
         None, None, ("expr=x=1,y", 'name="x"', "empty=")
     ) == {"expr": "x=1,y", "name": '"x"', "empty": ""}
 
-    with patch.object(cli_utils, "display_message") as dm:
-        with pytest.raises(SystemExit) as e:
-            cli_utils.key_value_to_dict(
-                None,
-                None,
-                (
-                    "a=1",
-                    "b",
-                ),
-            )
-        assert e.value.code == 1
-        assert dm.called
+    with pytest.raises(click.BadParameter, match='"b" must follow format'):
+        cli_utils.key_value_to_dict(None, None, ("a=1", "b"))
 
 
 def test_requires_environments_exits_when_flag_missing():
@@ -453,17 +443,14 @@ def test_requires_environments_exits_when_flag_missing():
 
     runner = CliRunner()
     result = runner.invoke(cmd, ["--foo"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "requires `--environments`" in result.output
 
     result2 = runner.invoke(cmd, ["--environments", "--foo"])
     assert result2.exit_code == 0
 
 
-def test_not_required_if_requires_one_option(monkeypatch):
-    # Make the error message visible without depending on formatting
-    monkeypatch.setattr(cli_utils, "display_message", lambda msg, **k: click.echo(msg))
-
+def test_not_required_if_requires_one_option():
     @click.command()
     @click.option("--foo", cls=cli_utils.NotRequiredIf, not_required_if="bar")
     @click.option("--bar")
@@ -472,7 +459,7 @@ def test_not_required_if_requires_one_option(monkeypatch):
 
     runner = CliRunner()
     res = runner.invoke(cmd, [])
-    assert res.exit_code == 1
+    assert res.exit_code == 2
     assert "At least one of the options" in res.output
 
     assert runner.invoke(cmd, ["--foo", "x"]).exit_code == 0

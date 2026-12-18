@@ -119,8 +119,7 @@ def get_files(
     log_command_params(ctx)
 
     if json_format and url_format:
-        display_message("--json and --url cannot be used together.", msg_type="error")
-        sys.exit(1)
+        raise click.UsageError("--json and --url cannot be used together.", ctx=ctx)
     output_format = JSON if json_format else None
 
     search_filter = None

@@ -130,7 +130,7 @@ def test_conflicting_flags_do_not_start_login(args, monkeypatch):
         commands, "_browser_login", lambda *_: pytest.fail("unexpected login")
     )
     result = CliRunner().invoke(cli, ["login", *args])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert storage.get_active_server() is None
 
 

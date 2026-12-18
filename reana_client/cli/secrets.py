@@ -68,6 +68,11 @@ def secrets_add(env, file, overwrite, access_token):  # noqa: D301
 
     secrets_ = {}
     for literal in env:
+        if "=" not in literal:
+            raise click.BadParameter(
+                f'"{literal}" must follow format "SECRET_NAME=VALUE".',
+                param_hint="'--env'",
+            )
         secret = parse_secret_from_literal(literal)
         secrets_.update(secret)
     for path in file:

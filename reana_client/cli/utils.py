@@ -458,25 +458,19 @@ def key_value_to_dict(ctx, param, value):
     :param options: A tuple with CLI operational options.
     :returns: A dictionary representation of the given options.
     """
-    try:
-        return dict(op.split("=", 1) for op in value)
-    except ValueError:
-        display_message(
-            'Input parameter "{0}" is not valid. '
-            'It must follow format "param=value".'.format(" ".join(value)),
-            msg_type="error",
-        ),
-        sys.exit(1)
+    for op in value:
+        if "=" not in op:
+            raise click.BadParameter(f'"{op}" must follow format "param=value".')
+    return dict(op.split("=", 1) for op in value)
 
 
 def requires_environments(ctx, param, value):
     """Require passing ``--environments`` flag."""
     if value and not ctx.params.get("environments"):
-        display_message(
+        raise click.UsageError(
             "`{}` flag requires `--environments` flag.".format(param.opts[0]),
-            msg_type="error",
+            ctx=ctx,
         )
-        sys.exit(1)
     return value
 
 
@@ -494,13 +488,11 @@ class NotRequiredIf(click.Option):
         argument_present = self.name in opts
         other_argument_present = self.not_required_if in opts
         if not argument_present and not other_argument_present:
-            display_message(
+            raise click.UsageError(
                 "At least one of the options: `{}` or `{}` "
-                "is required\n".format(self.name, self.not_required_if)
-                + ctx.get_help(),
-                msg_type="error",
+                "is required".format(self.name, self.not_required_if),
+                ctx=ctx,
             )
-            sys.exit(1)
 
         return super(NotRequiredIf, self).handle_parse_result(ctx, opts, args)
 

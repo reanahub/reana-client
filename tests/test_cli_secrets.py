@@ -112,10 +112,10 @@ def test_secrets_add_wrong_format(secret, client_config):
     reana_token = "000000"
     env = client_config("localhost")
     runner = CliRunner(env=env)
-    message = 'For literal strings use "SECRET_NAME=VALUE" format'
+    message = 'must follow format "SECRET_NAME=VALUE"'
 
     result = runner.invoke(cli, ["secrets-add", "-t", reana_token, "--env", secret])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert message in result.output
 
 

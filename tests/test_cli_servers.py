@@ -101,7 +101,7 @@ def test_add_rejects_duplicate_and_conflicting_tls(monkeypatch, offline):
     result = CliRunner().invoke(
         cli, ["server-add", "b.example", "--tls-verify", "--no-tls-verify"]
     )
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     monkeypatch.setenv("REANA_SERVER_CA_CERTS", "bundle.pem")
     result = CliRunner().invoke(cli, ["server-add", "b.example", "--no-tls-verify"])
     assert result.exit_code == 1 and "conflicts" in result.output

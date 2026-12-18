@@ -100,15 +100,18 @@ def login(
             and server_url
             and normalize_server_url(server) != normalize_server_url(server_url)
         ):
-            raise ValueError("--server and --server-url specify different servers.")
+            raise click.UsageError(
+                "--server and --server-url specify different servers.", ctx=ctx
+            )
         if tls_verify and no_tls_verify:
-            raise ValueError(
-                "--tls-verify and --no-tls-verify cannot be used together."
+            raise click.UsageError(
+                "--tls-verify and --no-tls-verify cannot be used together.", ctx=ctx
             )
         if headless and callback_port is not None:
-            raise ValueError(
+            raise click.UsageError(
                 "--headless and --callback-port cannot be used together: "
-                "device login does not use a callback port."
+                "device login does not use a callback port.",
+                ctx=ctx,
             )
         if not headless:
             # Fail before any network request, so that a stale export is
@@ -342,11 +345,11 @@ def server_add(ctx, url, tls_verify, no_tls_verify):
     """
     from reana_client.auth.servers import add_server
 
+    if tls_verify and no_tls_verify:
+        raise click.UsageError(
+            "--tls-verify and --no-tls-verify cannot be used together.", ctx=ctx
+        )
     try:
-        if tls_verify and no_tls_verify:
-            raise ValueError(
-                "--tls-verify and --no-tls-verify cannot be used together."
-            )
         choice = True if tls_verify else False if no_tls_verify else None
         server = add_server(url, choice)
         display_message(f"Saved REANA server: {server} (not selected)")

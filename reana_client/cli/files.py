@@ -434,7 +434,7 @@ def upload_files(  # noqa: C901
     for filename in filepaths:
         try:
             if not is_regular_path(filename):
-                display_message(f"Ignoring symlink {filepath}", msg_type="info")
+                display_message(f"Ignoring symlink {filename}", msg_type="info")
                 continue
 
             filepath = os.path.abspath(filename)

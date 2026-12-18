@@ -248,6 +248,26 @@ def test_upload_file(create_yaml_workflow_schema, client_config):
                 assert message in result.output
 
 
+def test_upload_names_the_ignored_symlink(client_config):
+    """Test that the message names the symlink that is not uploaded."""
+    runner = CliRunner(env=client_config("https://localhost"))
+    with patch(
+        "reana_client.api.client.upload_file",
+        return_value={"message": "File was successfully uploaded."},
+    ) as upload:
+        with runner.isolated_filesystem():
+            os.mkdir("data")
+            with open(os.path.join("data", "names.txt"), "w") as f:
+                f.write("test")
+            os.symlink("names.txt", os.path.join("data", "link.txt"))
+            result = runner.invoke(
+                cli, ["upload", "-t", "000000", "--workflow", "mytest.1", "data"]
+            )
+            assert result.exit_code == 0, result.output
+            assert "Ignoring symlink data/link.txt" in result.output
+            upload.assert_called_once()
+
+
 def test_upload_file_with_test_files_from_spec(
     get_workflow_specification_with_directory, client_config
 ):

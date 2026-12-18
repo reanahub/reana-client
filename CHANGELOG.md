@@ -3,6 +3,80 @@
 
 # Changelog
 
+## [0.9.7](https://github.com/reanahub/reana-client/compare/0.9.6...0.9.7) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **python:** reana-client no longer installs CWL, Snakemake or Yadage. Workflows of every type are still loaded and validated by the REANA server, so `reana-client run` keeps working for CWL workflows without extra packages. The `reana-cwl-runner` command now needs `pip install 'reana-client[cwl-runner]'`. Upgrading an existing environment does not uninstall packages that earlier releases pulled in; use a fresh virtual environment to obtain the smaller installation.
+* **client:** `REANA_SERVER_URL` and `REANA_SERVER_TLS_VERIFY` environment variables are no longer client inputs. Unset them and run `login --server URL`, adding `--no-tls-verify` for a self-signed development server when needed.
+* **auth:** Use this client with the OIDC-compatible REANA server and run reana-client login, or supply an issuer-issued JWT. Legacy opaque REANA tokens no longer authenticate. TLS certificate verification is enabled by default; configure REANA_SERVER_CA_CERTS for private certificates. Replace static-token automation with credentials whose refresh-token lifetime and rotation policy fit the job. For a legacy 0.95 alpha cluster, pin reana-client==0.95.0a5 and reana-commons==0.95.0a22.
+* **validation:** workflow creation now uploads a raw specification bundle instead of a client-serialized reana_specification JSON body. The lower-level create_workflow(reana_specification, ...) Python API is removed, and direct calls to the generated client.api.create_workflow(reana_specification=...) operation must migrate. Write a raw reana.yaml and call create_workflow_from_bundle().
+
+### Build
+
+* **python:** add support for Python 3.15 ([#781](https://github.com/reanahub/reana-client/issues/781)) ([18af026](https://github.com/reanahub/reana-client/commit/18af026b20df40f442b6b1fa4af545b40c3e37eb))
+* **python:** drop workflow engine dependencies ([#810](https://github.com/reanahub/reana-client/issues/810)) ([f80aaf2](https://github.com/reanahub/reana-client/commit/f80aaf27482933e901dca2e91fef2489407514dd))
+* **python:** upgrade tablib to version 3 ([#815](https://github.com/reanahub/reana-client/issues/815)) ([f1cf972](https://github.com/reanahub/reana-client/commit/f1cf9721eb5d89d3a588664f7c6fe0717b8c8a8b))
+
+
+### Features
+
+* **auth:** add OIDC login and credential management ([#777](https://github.com/reanahub/reana-client/issues/777)) ([fc63653](https://github.com/reanahub/reana-client/commit/fc63653a8c89d1d58a9925d6280e34836d8d77af))
+* **auth:** add token command to print the access token ([#823](https://github.com/reanahub/reana-client/issues/823)) ([6e1f9ab](https://github.com/reanahub/reana-client/commit/6e1f9ab4e22fa8223ba006e62574dd55ffab9324)), refs [#822](https://github.com/reanahub/reana-client/issues/822)
+* **auth:** use server-advertised login callback port ([#806](https://github.com/reanahub/reana-client/issues/806)) ([941d9a6](https://github.com/reanahub/reana-client/commit/941d9a64e7d86d2e15d1efdfbe74e85dcc570b39))
+* **client:** manage saved REANA server connections ([#796](https://github.com/reanahub/reana-client/issues/796)) ([dd273d6](https://github.com/reanahub/reana-client/commit/dd273d62a5585c08bae3818e5d60361c642ec55b))
+* **client:** save server and TLS settings at login ([#793](https://github.com/reanahub/reana-client/issues/793)) ([15fbaa7](https://github.com/reanahub/reana-client/commit/15fbaa7335bdb63d84e623a020f2b4209aec4fb7))
+* **info:** display server-side quota period settings ([#772](https://github.com/reanahub/reana-client/issues/772)) ([3141bc0](https://github.com/reanahub/reana-client/commit/3141bc0349fe1ec928d5e8f0e901c1904e1f2641)), refs [#771](https://github.com/reanahub/reana-client/issues/771)
+* **quotas:** show quota period in quota-show ([#772](https://github.com/reanahub/reana-client/issues/772)) ([0cf2b53](https://github.com/reanahub/reana-client/commit/0cf2b53b076c496c3b4377b1bd0bf14f09b7ee22)), refs [#771](https://github.com/reanahub/reana-client/issues/771)
+* **utils:** show Dask service logs ([#769](https://github.com/reanahub/reana-client/issues/769)) ([36f23b2](https://github.com/reanahub/reana-client/commit/36f23b2c06141ffed87ec164ebff1b458c8a970a)), refs [#768](https://github.com/reanahub/reana-client/issues/768)
+* **validation:** add workflow image vetting to validate command ([#749](https://github.com/reanahub/reana-client/issues/749)) ([56ec5b0](https://github.com/reanahub/reana-client/commit/56ec5b0206a6ebe0d0be951749394e76e02be1a3))
+* **validation:** move workflow loading and validation to server ([#779](https://github.com/reanahub/reana-client/issues/779)) ([619acaf](https://github.com/reanahub/reana-client/commit/619acaf9f9cd1bb092c8059837996d4d5ab9088d))
+* **workflow:** add JSON output for sharing commands ([#750](https://github.com/reanahub/reana-client/issues/750)) ([eac1fb9](https://github.com/reanahub/reana-client/commit/eac1fb92284ce1a5fdf3eebba01daae629cbc89d)), refs [#712](https://github.com/reanahub/reana-client/issues/712)
+* **workflow:** guard deletion of restarted runs ([#759](https://github.com/reanahub/reana-client/issues/759)) ([9b298bf](https://github.com/reanahub/reana-client/commit/9b298bf14d1f2a7833b87f092a85d3b4d1c09401))
+* **workflow:** validate restart overrides on server ([#814](https://github.com/reanahub/reana-client/issues/814)) ([1e40755](https://github.com/reanahub/reana-client/commit/1e40755732ab4275f30446293d711707e329942d))
+
+
+### Bug fixes
+
+* **api:** return workflow submission responses as dicts ([#799](https://github.com/reanahub/reana-client/issues/799)) ([47d853c](https://github.com/reanahub/reana-client/commit/47d853c151a4a637187e8bd7ff490e223931d4c5))
+* **auth:** accept only the home URL of a REANA server ([#832](https://github.com/reanahub/reana-client/issues/832)) ([315c2bd](https://github.com/reanahub/reana-client/commit/315c2bd900be0a10f0e8bb547c930c2487fb90c0))
+* **auth:** explain login failures against legacy servers ([#800](https://github.com/reanahub/reana-client/issues/800)) ([ccfdaf0](https://github.com/reanahub/reana-client/commit/ccfdaf0a580d583e7df6667b6bfacca5ca22f415))
+* **auth:** keep token expiry up-to-date after failed login ([#804](https://github.com/reanahub/reana-client/issues/804)) ([cee8b1e](https://github.com/reanahub/reana-client/commit/cee8b1e028c62f18f18a51f651c1ebb5fd372209)), refs [#789](https://github.com/reanahub/reana-client/issues/789)
+* **auth:** refresh access token during long-running commands ([#824](https://github.com/reanahub/reana-client/issues/824)) ([42e0aab](https://github.com/reanahub/reana-client/commit/42e0aab9b10579a84f7faa966ddc859a6a52e78a)), refs [#821](https://github.com/reanahub/reana-client/issues/821)
+* **auth:** refresh access token when its saved expiry is invalid ([#794](https://github.com/reanahub/reana-client/issues/794)) ([bf11cf2](https://github.com/reanahub/reana-client/commit/bf11cf244a7106c8f216b6ddf4a2e0145428ff5b)), refs [#790](https://github.com/reanahub/reana-client/issues/790)
+* **auth:** warn about disabled TLS verification only at login ([#830](https://github.com/reanahub/reana-client/issues/830)) ([a0b54a1](https://github.com/reanahub/reana-client/commit/a0b54a1ba30a24982c1bb4a871b1a418610c1add)), refs [#828](https://github.com/reanahub/reana-client/issues/828)
+* **cli:** exit with 2 for invalid option values and combinations ([#832](https://github.com/reanahub/reana-client/issues/832)) ([4194e92](https://github.com/reanahub/reana-client/commit/4194e928ccd8d3945731e5cd3ab59865d94ded0c))
+* **cli:** harmonise transport diagnostics across commands ([#805](https://github.com/reanahub/reana-client/issues/805)) ([9380e99](https://github.com/reanahub/reana-client/commit/9380e991ed6deb0f3a7ac05a9aeaa0dd302a3627)), refs [#797](https://github.com/reanahub/reana-client/issues/797)
+* **cli:** print warnings and notes to standard error ([#829](https://github.com/reanahub/reana-client/issues/829)) ([95b49f9](https://github.com/reanahub/reana-client/commit/95b49f9981978bcb4985f8f0931a13d7b9cb4323)), refs [#817](https://github.com/reanahub/reana-client/issues/817)
+* **cli:** stop waiting for a server that does not reply ([#827](https://github.com/reanahub/reana-client/issues/827)) ([b8548e5](https://github.com/reanahub/reana-client/commit/b8548e5ba0fa8af95471ee1d8bec584fa8ea8394)), refs [#826](https://github.com/reanahub/reana-client/issues/826)
+* **config:** use glob for egg-info in flake8 exclude ([#745](https://github.com/reanahub/reana-client/issues/745)) ([59059f6](https://github.com/reanahub/reana-client/commit/59059f6841cfea35194ec3ea3062974e700b535b))
+* **files:** keep downloaded files inside the output directory ([#825](https://github.com/reanahub/reana-client/issues/825)) ([64513c5](https://github.com/reanahub/reana-client/commit/64513c5684d18f4c627a2d3a8ce83df17b5900ae))
+* **files:** name the skipped symlink when uploading ([#833](https://github.com/reanahub/reana-client/issues/833)) ([c606af5](https://github.com/reanahub/reana-client/commit/c606af591a25a052315d02ad5caea2ced3635864))
+* **workflow:** accept equals signs in parameter and option values ([#831](https://github.com/reanahub/reana-client/issues/831)) ([4d993da](https://github.com/reanahub/reana-client/commit/4d993dac6ef901b298fb8d68d1830087e1888888))
+
+
+### Code refactoring
+
+* **pytest:** drop pytest-reana for reana-commons[tests] ([#770](https://github.com/reanahub/reana-client/issues/770)) ([50b45a1](https://github.com/reanahub/reana-client/commit/50b45a1881166b29523ba83dceafb3bb8e299fed))
+
+
+### Test suite
+
+* **snakemake:** cover container image validation ([#775](https://github.com/reanahub/reana-client/issues/775)) ([a381927](https://github.com/reanahub/reana-client/commit/a381927bf7439b96e160e3930af03394457d8e9a))
+
+
+### Continuous integration
+
+* **codecov:** fix matrix condition for Codecov Coverage ([#782](https://github.com/reanahub/reana-client/issues/782)) ([3158bf5](https://github.com/reanahub/reana-client/commit/3158bf5f4908a55488ab976b00fe188d86fcf13d))
+* **docs:** compare only generated CLI reference regions ([#802](https://github.com/reanahub/reana-client/issues/802)) ([20b3b62](https://github.com/reanahub/reana-client/commit/20b3b62f0b786fd9cd1c4546d18dc5ba766e535b)), refs [#788](https://github.com/reanahub/reana-client/issues/788)
+* **release-please:** upgrade action to v5 ([#784](https://github.com/reanahub/reana-client/issues/784)) ([8f20dee](https://github.com/reanahub/reana-client/commit/8f20dee9caa3d8240ae1d67e3a6915e9d435e059))
+
+
+### Documentation
+
+* **readme:** remove version clause from reana.yaml example ([#820](https://github.com/reanahub/reana-client/issues/820)) ([db17eff](https://github.com/reanahub/reana-client/commit/db17eff4277ccb140af28122bb55fa665999ca14))
+
 ## [0.9.6](https://github.com/reanahub/reana-client/compare/0.9.5...0.9.6) (2026-03-25)
 
 ### Bug fixes

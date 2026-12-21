@@ -296,38 +296,3 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage.xml
-
-  release-docker:
-    runs-on: ubuntu-24.04
-    if: >
-      vars.RELEASE_DOCKER == 'true' && github.event_name == 'push' &&
-      startsWith(github.ref, 'refs/tags/')
-    needs:
-      - docker-build
-      - docs-cli-api
-      - docs-cli-commands
-      - docs-sphinx
-      - format-black
-      - format-prettier
-      - format-shfmt
-      - lint-commitlint
-      - lint-flake8
-      - lint-hadolint
-      - lint-jsonlint
-      - lint-manifest
-      - lint-markdownlint
-      - lint-pydocstyle
-      - lint-shellcheck
-      - lint-yamllint
-      - python-tests
-    steps:
-      - name: Release Docker image
-        uses: reanahub/reana-github-actions/release-docker@v1
-        with:
-          username: ${{ secrets.DOCKER_USER }}
-          token: ${{ secrets.DOCKER_TOKEN }}
-          organisation: ${{ vars.DOCKER_ORGANISATION }}
-          registry: ${{ vars.DOCKER_REGISTRY }}
-          platform: |
-            linux/amd64
-            linux/arm64

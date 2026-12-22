@@ -42,6 +42,7 @@ from reana_client.config import (
     tls_verify,
     tls_verify_for_url,
 )
+from reana_client.api.utils import server_explanation
 from reana_client.auth.diagnostics import connection_error
 from reana_client.version import __version__
 
@@ -407,6 +408,11 @@ def discover(server_url: str) -> Dict:
             "Could not discover authentication metadata from "
             f"{normalized_url}: HTTP {response.status_code}"
         )
+        # Newer servers may explain why, for example that a newer client is
+        # needed, and login is the first thing that users of a client try.
+        explanation = server_explanation(response)
+        if explanation:
+            message = f"{message}\n{explanation}"
         if response.status_code == 404:
             message = _explain_missing_discovery(normalized_url, message)
         raise AuthenticationError(message)

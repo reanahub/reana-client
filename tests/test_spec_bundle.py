@@ -12,6 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from reana_client.api.client import _raise_on_error_reply
 from reana_client.api import client as client_module
 from reana_client.api.client import (
     _gather_spec_members,
@@ -51,6 +52,7 @@ def test_start_workflow_uses_bounded_request_options(monkeypatch):
     assert captured["_request_options"] == {
         "connect_timeout": 30,
         "timeout": 300,
+        "response_callbacks": [_raise_on_error_reply],
         "headers": {
             "Authorization": "Bearer token",
             "User-Agent": f"reana-client/{__version__}",
@@ -222,6 +224,7 @@ def test_post_streams_one_uncompressed_zip(
     assert captured["_request_options"] == {
         "connect_timeout": 30,
         "timeout": 300,
+        "response_callbacks": [_raise_on_error_reply],
         "headers": {
             "Authorization": "Bearer token",
             "User-Agent": f"reana-client/{__version__}",
@@ -407,6 +410,7 @@ def test_download_file_uses_generated_operation(monkeypatch):
         _request_options={
             "connect_timeout": 30,
             "timeout": 300,
+            "response_callbacks": [_raise_on_error_reply],
             "headers": {
                 "Authorization": "Bearer token",
                 "User-Agent": f"reana-client/{__version__}",

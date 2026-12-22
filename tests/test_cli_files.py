@@ -19,6 +19,7 @@ import requests
 from click.testing import CliRunner
 from mock import Mock, patch
 from reana_commons.testing import make_mock_api_client
+from reana_client.api.client import _raise_on_error_reply
 from reana_client.cli import cli
 from reana_client.config import ERROR_MESSAGES
 from reana_client.version import __version__
@@ -519,6 +520,7 @@ def test_move_files(client_config):
                 _request_options={
                     "connect_timeout": 30,
                     "timeout": 300,
+                    "response_callbacks": [_raise_on_error_reply],
                     "headers": {
                         "Authorization": f"Bearer {reana_token}",
                         "User-Agent": f"reana-client/{__version__}",

@@ -120,7 +120,7 @@ def test_secrets_add_wrong_format(secret, client_config):
 
 
 def test_secrets_add_already_exist(client_config):
-    """Test adding secrets when they already exist."""
+    """Test adding secrets when they already exist, without a server message."""
     status_code = 409
     reana_token = "000000"
     env = client_config("localhost")
@@ -128,7 +128,7 @@ def test_secrets_add_already_exist(client_config):
     mock_http_response = Mock(
         status_code=status_code,
         reason="Conflict",
-        json=Mock(return_value={"message": "Conflict"}),
+        json=Mock(return_value={}),
     )
     rs_api_client_mock = Mock()
     rs_api_client_mock.api.add_secrets = Mock(side_effect=HTTPError(mock_http_response))

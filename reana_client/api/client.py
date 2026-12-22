@@ -19,9 +19,18 @@ from urllib.parse import urljoin
 
 import requests
 import yaml
-from bravado.exception import BravadoConnectionError, BravadoTimeoutError, HTTPError
+from bravado.exception import (
+    BravadoConnectionError,
+    BravadoTimeoutError,
+    HTTPError,
+    make_http_exception,
+)
 from bravado_core.model import Model
-from reana_client.api.utils import get_content_disposition_filename
+from reana_client.api.utils import (
+    get_content_disposition_filename,
+    json_message,
+    server_message,
+)
 from reana_client.auth.command_login import current_access_token
 from reana_client.config import (
     CONNECT_TIMEOUT,
@@ -32,6 +41,7 @@ from reana_client.config import (
 )
 from reana_client.errors import FileDeletionError, FileUploadError
 from reana_client.utils import is_regular_path, is_uuid_v4
+from reana_client.version import __version__
 from reana_commons.api_client import get_current_api_client
 from reana_commons.config import (
     REANA_WORKFLOW_ENGINES,
@@ -73,19 +83,41 @@ def _get_current_reana_server_api_client():
     server_url = get_active_server()
     if not server_url:
         raise ValueError(NO_SERVER)
-    return get_current_api_client(
+    api_client = get_current_api_client(
         component="reana-server",
         ssl_verify=tls_verify(server_url),
         server_url=server_url,
     )
+    # Newer servers may reply with values that the bundled specification does
+    # not know yet, such as a new secret type. Requests are still validated.
+    api_client.swagger_spec.config["validate_responses"] = False
+    return api_client
 
 
 current_rs_api_client = LocalProxy(_get_current_reana_server_api_client)
+
+
+def _raise_on_error_reply(incoming_response, operation):
+    """Raise ``HTTPError`` for every error reply, whatever its content.
+
+    Bravado reads error replies with the schema of the bundled specification
+    and fails with a mapping error, without the reply, if a newer server or a
+    proxy sends another shape, such as an object where a list is declared.
+    Bravado runs response callbacks even after such failures, so raise the
+    usual ``HTTPError`` here, which keeps the reply for the user.
+    """
+    if not 200 <= incoming_response.status_code < 300:
+        raise make_http_exception(
+            response=incoming_response,
+            swagger_result=getattr(incoming_response, "swagger_result", None),
+        )
+
 
 _REQUEST_OPTIONS = {
     "connect_timeout": CONNECT_TIMEOUT,
     "timeout": REPLY_TIMEOUT,
     "headers": {"User-Agent": REANA_USER_AGENT},
+    "response_callbacks": [_raise_on_error_reply],
 }
 
 _MIGRATION_HINT = (
@@ -250,11 +282,12 @@ def ping(access_token):
             "REANA server health check failed: "
             "\nStatus: {}\nReason: {}".format(e.response.status_code, e.response.reason)
         )
-        if e.response.status_code == 404:
-            return {"status": "ERROR: INVALID SERVER", "error": True}
-        if e.response.status_code == 403:
-            return {"status": "ERROR: INVALID ACCESS TOKEN", "error": True}
-        raise Exception(e.response)
+        if not json_message(e.response):
+            if e.response.status_code == 404:
+                return {"status": "ERROR: INVALID SERVER", "error": True}
+            if e.response.status_code == 403:
+                return {"status": "ERROR: INVALID ACCESS TOKEN", "error": True}
+        raise Exception(server_message(e.response))
     except requests.RequestException:
         # Preserve transport failures for the caller's connection diagnostics.
         raise
@@ -286,10 +319,10 @@ def get_user_quota(access_token):
             "User quotas could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -363,10 +396,10 @@ def get_workflows(
             "The list of workflows could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -399,10 +432,10 @@ def get_workflow_status(workflow, access_token):
             "Analysis status could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -438,19 +471,24 @@ def _require_workflow_specification_bundles():
     :raises RuntimeError: if the connected server does not advertise
         ``workflow-specification-bundles-v1``.
     """
-    response, _http_response = current_rs_api_client.api.ping(
-        _request_options=_REQUEST_OPTIONS
-    ).result()
+    try:
+        response, _http_response = current_rs_api_client.api.ping(
+            _request_options=_REQUEST_OPTIONS
+        ).result()
+    except HTTPError as e:
+        raise Exception(server_message(e.response)) from e
     capabilities = (response or {}).get("api_capabilities") or []
     if WORKFLOW_SPECIFICATION_BUNDLES_CAPABILITY in capabilities:
         return
 
     server_version = (response or {}).get("reana_server_version")
     raise RuntimeError(
-        "The connected REANA server{} does not support the server-side workflow "
-        "specification validation protocol used by this client (missing '{}'). "
-        "Please upgrade the REANA cluster, or use a REANA client release that "
-        "matches it.".format(
+        "This reana-client {} and the connected REANA server{} do not support "
+        "the same way of uploading workflow specifications (missing '{}'). "
+        "Install a reana-client version that matches the server, which may be "
+        "newer or older than this one, or ask the administrators of the REANA "
+        "server which version to use.".format(
+            __version__,
             " (version {})".format(server_version) if server_version else "",
             WORKFLOW_SPECIFICATION_BUNDLES_CAPABILITY,
         )
@@ -466,6 +504,14 @@ def _post_spec_members(operation_id, members, access_token, params):
     :param params: query parameters (e.g. ``workflow_name``).
     :return: the Bravado result and response adapter.
     """
+    try:
+        return _post_spec_members_unchecked(operation_id, members, access_token, params)
+    except HTTPError as e:
+        raise Exception(server_message(e.response)) from e
+
+
+def _post_spec_members_unchecked(operation_id, members, access_token, params):
+    """Call :func:`_post_spec_members` without converting server errors."""
     _require_workflow_specification_bundles()
     if len(members) > SPECIFICATION_BUNDLE_MAX_FILES:
         raise FileUploadError(
@@ -726,10 +772,10 @@ def start_workflow(workflow, access_token, parameters):
             "Workflow run could not be started: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -767,7 +813,7 @@ def restart_workflow(workflow, replacement, access_token, parameters):
                 _request_options=_auth_request_options(access_token),
             ).result()
     except HTTPError as error:
-        raise Exception(error.response.json()["message"])
+        raise Exception(server_message(error.response))
     finally:
         if descriptor is not None:
             os.close(descriptor)
@@ -813,10 +859,9 @@ def upload_file(workflow, file_, file_name, access_token):
             verify=tls_verify(),
             timeout=FILE_TRANSFER_TIMEOUT,
         )
-        response = http_response.json()
         if http_response.ok:
-            return response
-        raise Exception(response.get("message"))
+            return http_response.json()
+        raise Exception(server_message(http_response))
     except requests.RequestException:
         # Preserve transport failures for the caller's connection diagnostics.
         raise
@@ -858,10 +903,10 @@ def get_workflow_logs(workflow, access_token, steps=None, page=None, size=None):
             "Workflow logs could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -909,10 +954,10 @@ def download_file(workflow, file_name, access_token):
             "Output file could not be downloaded: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -953,10 +998,10 @@ def delete_file(workflow, file_name, access_token):
             "File could not be downloaded: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -997,10 +1042,10 @@ def list_files(
             "File list could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1113,10 +1158,10 @@ def get_workflow_parameters(workflow, access_token):
             "Workflow parameters could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1148,10 +1193,10 @@ def get_workflow_specification(workflow, access_token):
             "Workflow specification could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1199,10 +1244,10 @@ def delete_workflow(workflow, all_runs: bool, workspace: bool, access_token: str
             "Workflow run could not be deleted: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1236,10 +1281,10 @@ def stop_workflow(workflow, force_stop, access_token):
             "Workflow run could not be stopped: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1282,10 +1327,10 @@ def diff_workflows(workflow_id_a, workflow_id_b, brief, access_token, context_li
             "File list could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1323,10 +1368,10 @@ def open_interactive_session(
             "Interactive session could not be opened: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1388,10 +1433,10 @@ def close_interactive_session(workflow, access_token):
             "Interactive session could not be closed: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1428,10 +1473,10 @@ def mv_files(source, target, workflow, access_token):
             "Files move command failed: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1472,10 +1517,10 @@ def get_workflow_disk_usage(workflow, parameters, access_token):
             "Workflow disk usage could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1515,13 +1560,13 @@ def add_secrets(secrets, overwrite, access_token):
             "Secrets could not be added: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
         if e.status_code == 409:
-            raise REANASecretAlreadyExists()
+            raise REANASecretAlreadyExists(json_message(e.response) or "")
         else:
-            raise Exception(e.response.json()["message"])
+            raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1548,8 +1593,18 @@ def delete_secrets(secrets, access_token):
             )
 
     except HTTPError as e:
-        if e.response.status_code == 404:
-            raise REANASecretDoesNotExist(e.response.json())
+        try:
+            missing_secrets = e.response.json()
+        except ValueError:
+            missing_secrets = None
+        # Only a list of names says which secrets are missing.
+        if (
+            e.response.status_code == 404
+            and isinstance(missing_secrets, list)
+            and missing_secrets
+            and all(isinstance(name, str) and name.strip() for name in missing_secrets)
+        ):
+            raise REANASecretDoesNotExist(missing_secrets)
         else:
             logging.debug(
                 "Secrets could not be deleted: "
@@ -1557,10 +1612,10 @@ def delete_secrets(secrets, access_token):
                 "Message: {}".format(
                     e.response.status_code,
                     e.response.reason,
-                    e.response.json()["message"],
+                    server_message(e.response),
                 )
             )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1590,10 +1645,10 @@ def list_secrets(access_token):
             "Secrets could not be listed: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1626,10 +1681,10 @@ def info(access_token):
             "Workspaces could not be listed: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
     except Exception as e:
         raise e
 
@@ -1667,10 +1722,10 @@ def get_workflow_retention_rules(workflow, access_token):
             "Workflow retention rules could not be retrieved: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
 
 
 def prune_workspace(workflow, include_inputs, include_outputs, access_token):
@@ -1705,10 +1760,10 @@ def prune_workspace(workflow, include_inputs, include_outputs, access_token):
             "Workspace could not be pruned: "
             "\nStatus: {}\nReason: {}\n"
             "Message: {}".format(
-                e.response.status_code, e.response.reason, e.response.json()["message"]
+                e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
 
 
 def share_workflow(
@@ -1754,9 +1809,9 @@ def share_workflow(
         logging.debug(
             "Workflow could not be shared: "
             f"\nStatus: {e.response.status_code}\nReason: {e.response.reason}\n"
-            f"Message: {e.response.json()['message']}"
+            f"Message: {server_message(e.response)}"
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
 
 
 def unshare_workflow(workflow, user_email_to_unshare_with, access_token):
@@ -1792,9 +1847,9 @@ def unshare_workflow(workflow, user_email_to_unshare_with, access_token):
         logging.debug(
             "Workflow could not be unshared: "
             f"\nStatus: {e.response.status_code}\nReason: {e.response.reason}\n"
-            f"Message: {e.response.json()['message']}"
+            f"Message: {server_message(e.response)}"
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))
 
 
 def get_workflow_sharing_status(workflow, access_token):
@@ -1827,6 +1882,6 @@ def get_workflow_sharing_status(workflow, access_token):
         logging.debug(
             "Workflow sharing status could not be retrieved: "
             f"\nStatus: {e.response.status_code}\nReason: {e.response.reason}\n"
-            f"Message: {e.response.json()['message']}"
+            f"Message: {server_message(e.response)}"
         )
-        raise Exception(e.response.json()["message"])
+        raise Exception(server_message(e.response))

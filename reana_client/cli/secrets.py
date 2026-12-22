@@ -83,8 +83,10 @@ def secrets_add(env, file, overwrite, access_token):  # noqa: D301
     except REANASecretAlreadyExists as e:
         logging.debug(str(e), exc_info=True)
         display_message(
-            "One of the secrets already exists. No secrets were added. "
-            "If you want to overwrite it use --overwrite option.",
+            "{}No secrets were added. "
+            "If you want to overwrite it use --overwrite option.".format(
+                "{}\n".format(e) if str(e) else "One of the secrets already exists. "
+            ),
             msg_type="error",
         )
         sys.exit(1)
@@ -93,7 +95,7 @@ def secrets_add(env, file, overwrite, access_token):  # noqa: D301
     except Exception as e:
         logging.debug(str(e), exc_info=True)
         display_message(
-            "Something went wrong while uploading secrets",
+            "Something went wrong while uploading secrets:\n{}".format(e),
             msg_type="error",
         )
         sys.exit(1)
@@ -131,7 +133,7 @@ def secrets_delete(secrets, access_token):  # noqa: D301
     except Exception as e:
         logging.debug(str(e), exc_info=True)
         display_message(
-            "Something went wrong while deleting secrets",
+            "Something went wrong while deleting secrets:\n{}".format(e),
             msg_type="error",
         )
         sys.exit(1)
@@ -166,7 +168,7 @@ def secrets_list(access_token):  # noqa: D301
     except Exception as e:
         logging.debug(str(e), exc_info=True)
         display_message(
-            "Something went wrong while listing secrets",
+            "Something went wrong while listing secrets:\n{}".format(e),
             msg_type="error",
         )
         sys.exit(1)

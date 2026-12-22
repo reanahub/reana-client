@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from reana_client.api.client import _raise_on_error_reply
 from reana_client import config
 from reana_client.api import client
 from reana_client.version import __version__
@@ -58,6 +59,7 @@ def test_bravado_calls_use_bearer_request_options(monkeypatch):
         "_request_options": {
             "connect_timeout": 30,
             "timeout": 300,
+            "response_callbacks": [_raise_on_error_reply],
             "headers": {
                 "Authorization": "Bearer access-token",
                 "User-Agent": f"reana-client/{__version__}",
@@ -93,6 +95,7 @@ def test_every_bravado_call_stops_when_the_server_sends_no_data():
     assert client._REQUEST_OPTIONS == {
         "connect_timeout": 30,
         "timeout": 300,
+        "response_callbacks": [_raise_on_error_reply],
         "headers": {"User-Agent": f"reana-client/{__version__}"},
     }
 
@@ -100,7 +103,8 @@ def test_every_bravado_call_stops_when_the_server_sends_no_data():
 def test_api_client_uses_active_oidc_server(monkeypatch):
     """Stored OIDC server selection configures generated API operations."""
     _force_default_tls_verification(monkeypatch)
-    api_client = object()
+    api_client = mock.Mock()
+    api_client.swagger_spec.config = {"validate_responses": True}
     factory = mock.Mock(return_value=api_client)
     monkeypatch.setattr(client, "get_current_api_client", factory)
     monkeypatch.setattr(
@@ -109,6 +113,8 @@ def test_api_client_uses_active_oidc_server(monkeypatch):
     )
 
     assert client._get_current_reana_server_api_client() is api_client
+    # Replies of newer servers may hold values unknown to this client.
+    assert api_client.swagger_spec.config["validate_responses"] is False
     factory.assert_called_once_with(
         component="reana-server",
         ssl_verify=True,
@@ -231,6 +237,7 @@ def test_interactive_session_secret_uses_bearer_header(monkeypatch):
         "_request_options": {
             "connect_timeout": 30,
             "timeout": 300,
+            "response_callbacks": [_raise_on_error_reply],
             "headers": {
                 "Authorization": "Bearer access-token",
                 "User-Agent": f"reana-client/{__version__}",
@@ -257,6 +264,7 @@ def test_force_stop_does_not_send_removed_request_parameter(monkeypatch):
         "_request_options": {
             "connect_timeout": 30,
             "timeout": 300,
+            "response_callbacks": [_raise_on_error_reply],
             "headers": {
                 "Authorization": "Bearer access-token",
                 "User-Agent": f"reana-client/{__version__}",

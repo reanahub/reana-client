@@ -236,7 +236,8 @@ def test_non_json_response_is_not_reported_as_connection_failure(
         cli, ["status", "-w", "wf", "-t", "synthetic.jwt.token"]
     )
     assert result.exit_code == 1
-    assert "Unexpected response from https://reana.example.org" in result.output
+    assert "502 Bad Gateway: Bad Gateway" in result.output
+    assert "<html>" not in result.output
     assert "Could not connect" not in result.output
 
 

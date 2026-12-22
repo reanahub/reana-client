@@ -1129,7 +1129,17 @@ def workflow_validate(
         for finding in check_images_locally(report.get("environments") or []):
             display_message(finding["message"], msg_type="warning", indented=True)
 
-    if report.get("valid"):
+    valid = report.get("valid")
+    if not isinstance(valid, bool):
+        # Never take an unknown value for success.
+        display_message(
+            "The REANA server replied with an unexpected validation report "
+            "(valid: {!r}).".format(valid),
+            msg_type="error",
+            indented=True,
+        )
+        valid = False
+    if valid:
         if pull and report.get("environments_truncated"):
             display_message(
                 "Valid REANA specification file; local environment checks "

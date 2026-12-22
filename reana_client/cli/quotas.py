@@ -136,7 +136,7 @@ def quota_show(
     except Exception as e:
         logging.debug(str(e), exc_info=True)
         display_message(
-            "Something went wrong while retrieving quota related data",
+            "Something went wrong while retrieving quota related data:\n{}".format(e),
             msg_type="error",
         )
         sys.exit(1)

@@ -77,7 +77,9 @@ def test_legacy_server_is_refused_before_any_upload(
 
     message = str(failure.value)
     assert "workflow-specification-bundles-v1" in message
-    assert "upgrade the REANA cluster" in message
+    # The advice does not assume that the server is the outdated side.
+    assert "newer or older than this one" in message
+    assert "upgrade the REANA cluster" not in message
     # The server version is surfaced so the user can tell which side is old.
     assert "0.9.4" in message
     api_client.api.create_workflow.assert_not_called()

@@ -531,7 +531,7 @@ def delete_files(ctx, workflow, filenames, access_token):  # noqa: D301
                 logging.debug(traceback.format_exc())
                 logging.debug(str(e))
                 display_message(
-                    "Something went wrong while deleting {}".format(filename),
+                    "Something went wrong while deleting {}:\n{}".format(filename, e),
                     msg_type="error",
                 )
                 delete_failed = True

@@ -1192,6 +1192,30 @@ def test_discover_404_explains_legacy_server(monkeypatch):
     assert "HTTP 404" not in message
 
 
+@pytest.mark.parametrize("status_code", [400, 404, 426, 500, 502])
+@pytest.mark.parametrize("as_json", [True, False])
+def test_discover_error_shows_server_message(status_code, as_json, monkeypatch):
+    """Show why a newer server refuses to start a login, e.g. to upgrade."""
+    message = "This server needs reana-client 1.7 or newer."
+
+    def fake_get(url, headers, timeout, allow_redirects, verify):
+        if url.endswith(oidc.DISCOVERY_PATH) and not as_json:
+            response = NonJSONResponse(None, ok=False, status_code=status_code)
+            response.text = f"<html><h1>{message}</h1></html>"
+            return response
+        if url.endswith(oidc.DISCOVERY_PATH):
+            return MockResponse({"message": message}, ok=False, status_code=status_code)
+        return MockResponse({"message": "OK", "status": "200", "api_capabilities": []})
+
+    monkeypatch.setattr(oidc.requests, "get", fake_get)
+
+    with pytest.raises(oidc.AuthenticationError) as excinfo:
+        oidc.discover("https://reana.example.org")
+
+    assert f"HTTP {status_code}" in str(excinfo.value)
+    assert message in str(excinfo.value)
+
+
 def test_discover_404_on_current_server_reports_its_version(monkeypatch):
     """A server advertising capabilities is not legacy; report its version."""
     ping = {

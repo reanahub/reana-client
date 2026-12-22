@@ -28,6 +28,7 @@ from reana_client.auth.storage import (
     normalize_server_url,
     upsert_server_entry,
 )
+from reana_client.version import __version__
 
 
 class MockResponse:
@@ -212,7 +213,7 @@ def test_get_access_token_refreshes_expiring_token(tmp_path, monkeypatch):
         },
     )
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         assert url == "https://issuer.example.org/token"
         assert data["grant_type"] == "refresh_token"
         assert data["refresh_token"] == "old-refresh"
@@ -340,7 +341,7 @@ def test_get_access_token_refreshes_when_stored_expiry_is_unusable(
         },
     )
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         assert data["grant_type"] == "refresh_token"
         assert data["refresh_token"] == "old-refresh"
         return MockResponse(
@@ -406,7 +407,7 @@ def test_refresh_credentials_releases_lock_before_network_call(tmp_path, monkeyp
 
     lock_path = str(config_path) + ".lock"
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         # A second, independent file handle on the same lock file must be
         # able to acquire it *right now*, non-blocking, proving
         # get_access_token()/refresh_credentials() released it before
@@ -457,7 +458,7 @@ def test_logout_holds_lock_across_revocation_request(tmp_path, monkeypatch):
 
     lock_path = str(config_path) + ".lock"
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         probe = open(lock_path, "a+", encoding="utf-8")
         try:
             fcntl.flock(probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -629,7 +630,7 @@ def test_invalid_grant_does_not_clobber_a_concurrently_rotated_token(
         },
     )
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         # Simulate a winning concurrent process having already rotated the
         # token on disk while this ("losing") request was in flight.
         upsert_server_entry(
@@ -674,7 +675,7 @@ def test_refresh_discards_result_after_a_concurrent_logout(tmp_path, monkeypatch
 
     revoke_calls = []
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         if url == "https://issuer.example.org/token":
             # Simulate a concurrent logout clearing the store while this
             # refresh's network request is still in flight.
@@ -727,7 +728,7 @@ def test_discarded_refresh_revocation_does_not_block_other_servers(
     finish_revocation = threading.Event()
     revoke_calls = []
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         if url == "https://issuer.example.org/token":
             # Logout wins while refresh is in flight, forcing the returned
             # tokens to be discarded rather than saved.
@@ -816,7 +817,7 @@ def test_concurrent_refresh_does_not_undo_an_explicit_switch_to_another_server(
     login_started = threading.Event()
     login_done = threading.Event()
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         # Simulate a slow issuer: block the refresh's network call until the
         # concurrent "login" below has switched the active server to B.
         login_started.set()
@@ -1041,8 +1042,9 @@ METADATA = {
 def test_discover_verifies_tls(monkeypatch):
     """Test OIDC discovery verifies TLS by default."""
 
-    def fake_get(url, timeout, allow_redirects, verify):
+    def fake_get(url, headers, timeout, allow_redirects, verify):
         assert url == ("https://reana.example.org/api/.well-known/openid-configuration")
+        assert headers == {"User-Agent": f"reana-client/{__version__}"}
         assert timeout == 30
         assert verify is True
         return MockResponse(dict(METADATA))
@@ -1086,7 +1088,7 @@ def test_discover_rejects_non_https_oidc_metadata(field, url, monkeypatch):
 def test_discover_rejects_redirect_response(status_code, monkeypatch):
     """Discovery refuses to follow a redirect rather than trusting its target."""
 
-    def fake_get(url, timeout, allow_redirects, verify):
+    def fake_get(url, headers, timeout, allow_redirects, verify):
         assert allow_redirects is False
         return MockResponse(
             {},
@@ -1119,7 +1121,7 @@ def test_refresh_credentials_rejects_redirect_response(tmp_path, monkeypatch):
         },
     )
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         assert allow_redirects is False
         return MockResponse(
             {},
@@ -1158,8 +1160,9 @@ class NonJSONResponse(MockResponse):
 def _fake_discovery_404(ping_response):
     """Return a ``requests.get`` double: discovery 404s, ping gives a response."""
 
-    def fake_get(url, timeout, allow_redirects, verify):
+    def fake_get(url, headers, timeout, allow_redirects, verify):
         assert allow_redirects is False
+        assert headers == {"User-Agent": f"reana-client/{__version__}"}
         if url.endswith(oidc.DISCOVERY_PATH):
             return MockResponse({}, ok=False, status_code=404)
         assert url == "https://reana.example.org/api/ping"
@@ -1240,7 +1243,7 @@ def test_discover_404_on_non_reana_server_stays_generic(ping_response, monkeypat
 def test_discover_non_404_failure_does_not_ping(monkeypatch):
     """Only a missing discovery endpoint suggests a legacy server."""
 
-    def fake_get(url, timeout, allow_redirects, verify):
+    def fake_get(url, headers, timeout, allow_redirects, verify):
         assert url.endswith(oidc.DISCOVERY_PATH), "ping must not be called"
         return MockResponse({}, ok=False, status_code=503)
 
@@ -1602,7 +1605,7 @@ def test_device_flow_ignores_callback_port_inputs(tmp_path, monkeypatch):
         lambda *args, **kwargs: pytest.fail("device login selected a callback port"),
     )
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         if url == METADATA["device_authorization_endpoint"]:
             return MockResponse(
                 {
@@ -1660,7 +1663,7 @@ def test_login_with_loopback_uses_one_redirect_uri_for_both_requests(
         threading.Thread(target=redirect, daemon=True).start()
         return True
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         captured["token"] = data
         return MockResponse(
             {"access_token": "access", "refresh_token": "refresh", "expires_in": 3600}
@@ -1702,7 +1705,7 @@ def test_login_with_loopback_exchanges_code_with_pkce(tmp_path, monkeypatch):
 
     monkeypatch.setattr(oidc, "_wait_for_callback", fake_wait)
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         assert url == METADATA["token_endpoint"]
         assert data["grant_type"] == "authorization_code"
         assert data["code"] == "auth-code"
@@ -1788,7 +1791,7 @@ def test_device_flow_stores_credentials_with_pkce(tmp_path, monkeypatch):
 
     monkeypatch.setattr(oidc, "discover", lambda server_url: dict(METADATA))
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         assert verify is True
         posts.append(data.copy())
         if url == METADATA["device_authorization_endpoint"]:
@@ -1959,7 +1962,7 @@ def _login_to_b(monkeypatch, flow, token_response, during_exchange=lambda: None)
     """Run a full login to B whose token endpoint answers ``token_response``."""
     monkeypatch.setattr(oidc, "discover", lambda server_url: dict(METADATA))
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         if url == METADATA["device_authorization_endpoint"]:
             return MockResponse(
                 {
@@ -2114,7 +2117,7 @@ def test_device_flow_stops_at_local_expiry(monkeypatch):
     monkeypatch.setattr(oidc, "discover", lambda server_url: dict(METADATA))
     token_endpoint_calls = []
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         if url == METADATA["device_authorization_endpoint"]:
             return MockResponse(
                 {
@@ -2148,7 +2151,7 @@ def test_device_flow_accepts_success_returned_after_local_expiry(monkeypatch):
     """A successful token response is accepted even if the poll crossed the deadline."""
     monkeypatch.setattr(oidc, "discover", lambda server_url: dict(METADATA))
 
-    def fake_post(url, data, timeout, allow_redirects, verify):
+    def fake_post(url, data, headers, timeout, allow_redirects, verify):
         if url == METADATA["device_authorization_endpoint"]:
             return MockResponse(
                 {

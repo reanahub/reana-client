@@ -26,6 +26,7 @@ from reana_client.auth.command_login import current_access_token
 from reana_client.config import (
     CONNECT_TIMEOUT,
     ERROR_MESSAGES,
+    REANA_USER_AGENT,
     REPLY_TIMEOUT,
     tls_verify,
 )
@@ -81,7 +82,11 @@ def _get_current_reana_server_api_client():
 
 current_rs_api_client = LocalProxy(_get_current_reana_server_api_client)
 
-_REQUEST_OPTIONS = {"connect_timeout": CONNECT_TIMEOUT, "timeout": REPLY_TIMEOUT}
+_REQUEST_OPTIONS = {
+    "connect_timeout": CONNECT_TIMEOUT,
+    "timeout": REPLY_TIMEOUT,
+    "headers": {"User-Agent": REANA_USER_AGENT},
+}
 
 _MIGRATION_HINT = (
     "Write a raw reana.yaml specification, declare any loader dependencies "
@@ -208,7 +213,10 @@ def _as_dict(response):
 
 def _auth_headers(access_token, extra_headers=None):
     """Return requests headers carrying bearer authentication."""
-    headers = {"Authorization": "Bearer {}".format(current_access_token(access_token))}
+    headers = {
+        "Authorization": "Bearer {}".format(current_access_token(access_token)),
+        "User-Agent": REANA_USER_AGENT,
+    }
     if extra_headers:
         headers.update(extra_headers)
     return headers

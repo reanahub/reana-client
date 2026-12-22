@@ -15,6 +15,7 @@ from unittest import mock
 
 from reana_client import config
 from reana_client.api import client
+from reana_client.version import __version__
 
 
 def _force_default_tls_verification(monkeypatch):
@@ -57,7 +58,10 @@ def test_bravado_calls_use_bearer_request_options(monkeypatch):
         "_request_options": {
             "connect_timeout": 30,
             "timeout": 300,
-            "headers": {"Authorization": "Bearer access-token"},
+            "headers": {
+                "Authorization": "Bearer access-token",
+                "User-Agent": f"reana-client/{__version__}",
+            },
         }
     }
 
@@ -86,7 +90,11 @@ def test_every_bravado_call_stops_when_the_server_sends_no_data():
             assert value.func.id == "_auth_request_options", value.lineno
         else:
             assert value.id == "_REQUEST_OPTIONS", value.lineno
-    assert client._REQUEST_OPTIONS == {"connect_timeout": 30, "timeout": 300}
+    assert client._REQUEST_OPTIONS == {
+        "connect_timeout": 30,
+        "timeout": 300,
+        "headers": {"User-Agent": f"reana-client/{__version__}"},
+    }
 
 
 def test_api_client_uses_active_oidc_server(monkeypatch):
@@ -168,6 +176,7 @@ def test_upload_file_uses_bearer_header_without_token_query(monkeypatch):
     assert post_call["params"] == {"file_name": "file.txt"}
     assert post_call["headers"] == {
         "Authorization": "Bearer access-token",
+        "User-Agent": f"reana-client/{__version__}",
         "Content-Type": "application/octet-stream",
         "Content-Length": "7",
     }
@@ -195,7 +204,8 @@ def test_download_file_uses_bearer_request_options(monkeypatch):
         False,
     )
     assert operation.kwargs["_request_options"]["headers"] == {
-        "Authorization": "Bearer access-token"
+        "Authorization": "Bearer access-token",
+        "User-Agent": f"reana-client/{__version__}",
     }
 
 
@@ -221,7 +231,10 @@ def test_interactive_session_secret_uses_bearer_header(monkeypatch):
         "_request_options": {
             "connect_timeout": 30,
             "timeout": 300,
-            "headers": {"Authorization": "Bearer access-token"},
+            "headers": {
+                "Authorization": "Bearer access-token",
+                "User-Agent": f"reana-client/{__version__}",
+            },
         },
         "workflow_id_or_name": "workflow.1",
     }
@@ -244,7 +257,10 @@ def test_force_stop_does_not_send_removed_request_parameter(monkeypatch):
         "_request_options": {
             "connect_timeout": 30,
             "timeout": 300,
-            "headers": {"Authorization": "Bearer access-token"},
+            "headers": {
+                "Authorization": "Bearer access-token",
+                "User-Agent": f"reana-client/{__version__}",
+            },
         },
         "workflow_id_or_name": "workflow.1",
         "status": "stop",

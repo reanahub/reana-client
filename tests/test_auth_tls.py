@@ -20,6 +20,7 @@ import requests
 
 from reana_client import config
 from reana_client.auth import oidc, storage
+from reana_client.version import __version__
 
 
 @pytest.fixture(scope="module")
@@ -68,7 +69,7 @@ def issuer(certificate):
             data = parse_qs(
                 self.rfile.read(int(self.headers["Content-Length"])).decode()
             )
-            received.append((self.path, data))
+            received.append((self.path, data, self.headers.get("User-Agent")))
             if self.path.endswith("/device"):
                 self.reply(
                     {
@@ -152,7 +153,7 @@ def test_bundled_issuer_login_refresh_and_logout(issuer, monkeypatch, client_con
     )
     assert entry["access_token"] == "access"
     oidc._revoke_discarded_tokens(base, metadata, {"refresh_token": "discarded"})
-    assert [data.get("grant_type", [None])[0] for _, data in received] == [
+    assert [data.get("grant_type", [None])[0] for _, data, _ in received] == [
         "authorization_code",
         "refresh_token",
         None,
@@ -160,7 +161,8 @@ def test_bundled_issuer_login_refresh_and_logout(issuer, monkeypatch, client_con
         "urn:ietf:params:oauth:grant-type:device_code",
         None,
     ]
-    assert [path for path, _ in received].count("/keycloak/revoke") == 2
+    assert [path for path, _, _ in received].count("/keycloak/revoke") == 2
+    assert {agent for _, _, agent in received} == {f"reana-client/{__version__}"}
 
 
 @pytest.mark.parametrize("trusted", [False, True])
@@ -198,6 +200,7 @@ def test_external_issuer_requires_trust(issuer, certificate, monkeypatch, truste
     warning = oidc.logout(server_url)
     assert (warning is None) == trusted
     assert len(received) == (5 if trusted else 0)
+    assert all(agent == f"reana-client/{__version__}" for _, _, agent in received)
 
 
 @pytest.mark.parametrize(

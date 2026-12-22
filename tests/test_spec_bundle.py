@@ -21,6 +21,7 @@ from reana_client.api.client import (
     upload_file,
 )
 from reana_client.errors import FileUploadError
+from reana_client.version import __version__
 from reana_commons.errors import REANAValidationError
 
 
@@ -50,7 +51,10 @@ def test_start_workflow_uses_bounded_request_options(monkeypatch):
     assert captured["_request_options"] == {
         "connect_timeout": 30,
         "timeout": 300,
-        "headers": {"Authorization": "Bearer token"},
+        "headers": {
+            "Authorization": "Bearer token",
+            "User-Agent": f"reana-client/{__version__}",
+        },
     }
 
 
@@ -218,7 +222,10 @@ def test_post_streams_one_uncompressed_zip(
     assert captured["_request_options"] == {
         "connect_timeout": 30,
         "timeout": 300,
-        "headers": {"Authorization": "Bearer token"},
+        "headers": {
+            "Authorization": "Bearer token",
+            "User-Agent": f"reana-client/{__version__}",
+        },
     }
 
 
@@ -347,6 +354,7 @@ def test_upload_file_streams_snapshotted_raw_body(monkeypatch):
         assert data.read() == b""
         assert kwargs["headers"] == {
             "Authorization": "Bearer token",
+            "User-Agent": f"reana-client/{__version__}",
             "Content-Type": "application/octet-stream",
             "Content-Length": "8",
         }
@@ -399,6 +407,9 @@ def test_download_file_uses_generated_operation(monkeypatch):
         _request_options={
             "connect_timeout": 30,
             "timeout": 300,
-            "headers": {"Authorization": "Bearer token"},
+            "headers": {
+                "Authorization": "Bearer token",
+                "User-Agent": f"reana-client/{__version__}",
+            },
         },
     )

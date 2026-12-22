@@ -17,6 +17,7 @@ import pytest
 import yaml
 
 from reana_client.api import client as client_module
+from reana_client.version import __version__
 
 
 @pytest.fixture(autouse=True)
@@ -132,7 +133,10 @@ def test_translated_bundle_contains_only_the_specification(
     assert bundled["workflow"] == {"type": "serial", "specification": WORKFLOW_JSON}
     assert bundled["inputs"] == {"files": ["nonexistent-input.txt"]}
     assert captured["workflow_name"] == "my-analysis"
-    assert captured["_request_options"]["headers"] == {"Authorization": "Bearer token"}
+    assert captured["_request_options"]["headers"] == {
+        "Authorization": "Bearer token",
+        "User-Agent": f"reana-client/{__version__}",
+    }
 
 
 def test_deprecation_warning_points_at_the_caller(delegated):

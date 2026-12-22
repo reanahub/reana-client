@@ -21,6 +21,7 @@ from reana_client.api import client as api_client
 from reana_client.cli import cli
 from reana_client.config import ERROR_MESSAGES, RUN_STATUSES
 from reana_client.utils import get_workflow_status_change_msg
+from reana_client.version import __version__
 from reana_commons.api_client import BaseAPIClient
 from reana_commons.config import INTERACTIVE_SESSION_TYPES
 from reana_commons.errors import REANAValidationError
@@ -191,7 +192,10 @@ def test_restart_api_uses_generated_multipart_operation(
 
     assert result == response
     assert captured["workflow_id_or_name"] == "workflow.1"
-    assert captured["_request_options"]["headers"] == {"Authorization": "Bearer token"}
+    assert captured["_request_options"]["headers"] == {
+        "Authorization": "Bearer token",
+        "User-Agent": f"reana-client/{__version__}",
+    }
     assert captured["contents"] == replacement.read_bytes()
     assert json.loads(captured["parameters"]) == {
         "input_parameters": {},

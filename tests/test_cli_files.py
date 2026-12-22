@@ -21,6 +21,7 @@ from mock import Mock, patch
 from reana_commons.testing import make_mock_api_client
 from reana_client.cli import cli
 from reana_client.config import ERROR_MESSAGES
+from reana_client.version import __version__
 
 
 def test_list_files_server_not_reachable(tmp_path, monkeypatch):
@@ -518,7 +519,10 @@ def test_move_files(client_config):
                 _request_options={
                     "connect_timeout": 30,
                     "timeout": 300,
-                    "headers": {"Authorization": f"Bearer {reana_token}"},
+                    "headers": {
+                        "Authorization": f"Bearer {reana_token}",
+                        "User-Agent": f"reana-client/{__version__}",
+                    },
                 },
                 source=source,
                 target=target,

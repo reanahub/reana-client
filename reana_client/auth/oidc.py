@@ -37,6 +37,7 @@ from reana_client.auth.storage import (
 )
 from reana_client.config import (
     NO_SERVER,
+    REANA_USER_AGENT,
     server_description,
     tls_verify,
     tls_verify_for_url,
@@ -343,6 +344,7 @@ def _ping_server(server_url: str) -> Optional[Dict]:
     try:
         response = requests.get(
             urljoin(server_url + "/", PING_PATH.lstrip("/")),
+            headers={"User-Agent": REANA_USER_AGENT},
             timeout=30,
             allow_redirects=False,
             verify=tls_verify(server_url),
@@ -390,6 +392,7 @@ def discover(server_url: str) -> Dict:
     try:
         response = requests.get(
             urljoin(normalized_url + "/", DISCOVERY_PATH.lstrip("/")),
+            headers={"User-Agent": REANA_USER_AGENT},
             timeout=30,
             allow_redirects=False,
             verify=tls_verify(normalized_url),
@@ -519,6 +522,7 @@ def _revoke_discarded_tokens(
         _validate_oidc_https_urls({"revocation_endpoint": revocation_endpoint})
         response = requests.post(
             revocation_endpoint,
+            headers={"User-Agent": REANA_USER_AGENT},
             data={
                 "client_id": metadata["reana_cli_client_id"],
                 "token": refresh_token,
@@ -700,6 +704,7 @@ def _exchange_authorization_code(
     try:
         response = requests.post(
             metadata["token_endpoint"],
+            headers={"User-Agent": REANA_USER_AGENT},
             data={
                 "grant_type": "authorization_code",
                 "client_id": metadata["reana_cli_client_id"],
@@ -787,6 +792,7 @@ def _start_device_authorization(server_url: str, metadata: Dict, pkce: Dict) -> 
     try:
         response = requests.post(
             metadata["device_authorization_endpoint"],
+            headers={"User-Agent": REANA_USER_AGENT},
             data={
                 "client_id": metadata["reana_cli_client_id"],
                 "scope": DEFAULT_SCOPES,
@@ -842,6 +848,7 @@ def login_with_device_flow(
         try:
             response = requests.post(
                 metadata["token_endpoint"],
+                headers={"User-Agent": REANA_USER_AGENT},
                 data={
                     "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
                     "device_code": device_code,
@@ -968,6 +975,7 @@ def refresh_credentials(server_url: str, server_entry: Optional[Dict] = None) ->
         try:
             response = requests.post(
                 server_entry["token_endpoint"],
+                headers={"User-Agent": REANA_USER_AGENT},
                 data={
                     "grant_type": "refresh_token",
                     "client_id": server_entry["client_id"],
@@ -1099,6 +1107,7 @@ def revoke_credentials(server_url, server_entry, verify=None):
                 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
             response = requests.post(
                 revocation_endpoint,
+                headers={"User-Agent": REANA_USER_AGENT},
                 data={
                     "client_id": server_entry["client_id"],
                     "token": refresh_token,

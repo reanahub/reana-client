@@ -16,8 +16,13 @@ from urllib.parse import urlparse
 
 import urllib3
 
+from reana_client.version import __version__
+
 reana_yaml_valid_file_names = ["reana.yaml", "reana.yml"]
 """REANA specification valid file names."""
+
+REANA_USER_AGENT = f"reana-client/{__version__}"
+"""HTTP client identity sent to REANA servers and identity providers."""
 
 CA_CERTS_ENV = "REANA_SERVER_CA_CERTS"
 """Environment variable pointing to a CA bundle (PEM) to trust."""

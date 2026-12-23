@@ -9,54 +9,129 @@
 set -o errexit
 set -o nounset
 
+# Output helpers shared by all REANA shell scripts; keep them identical.
+# shellcheck disable=SC2329
+{
+    if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then STDOUT_COLOUR=true; else STDOUT_COLOUR=false; fi
+    if [ -t 2 ] && [ -z "${NO_COLOR:-}" ]; then STDERR_COLOUR=true; else STDERR_COLOUR=false; fi
+
+    print_arrow() {
+        if [ "$STDOUT_COLOUR" = true ]; then
+            printf '\033[%s;1m==>\033[0m \033[1m%s\033[0m\n' "$1" "$2"
+        else
+            printf '==> %s\n' "$2"
+        fi
+    }
+
+    print_label() {
+        if [ "$STDERR_COLOUR" = true ]; then
+            printf '\033[%s;1m%s:\033[0m %s\n' "$1" "$2" "$3" >&2
+        else
+            printf '%s: %s\n' "$2" "$3" >&2
+        fi
+    }
+
+    print_heading() { print_arrow 34 "$*"; }
+    print_command() { print_arrow 32 "$*"; }
+    print_success() { printf '%s\n' "$*"; }
+    print_warning() { print_label 33 Warning "$*"; }
+    print_error() { print_label 31 Error "$*"; }
+
+    format_command() {
+        local arg display="" quote="'" escaped="'\\''"
+        for arg in "$@"; do
+            case $arg in
+            "{}") ;;
+            "" | *[!A-Za-z0-9_./=:,+@%-]*)
+                arg="'${arg//$quote/$escaped}'"
+                ;;
+            esac
+            display="$display $arg"
+        done
+        printf '%s' "${display# }"
+    }
+
+    # Not for shell functions (set -e does not apply inside them) or captured
+    # output (announce such commands with print_command instead).
+    run_cmd() {
+        local display status=0
+        display=$(format_command "$@")
+        print_command "$display"
+        "$@" || status=$?
+        if [ "$status" -ne 0 ]; then
+            print_error "Command \`$display\` exited with status $status."
+        fi
+        return "$status"
+    }
+}
+
 docker_build() {
-    docker build -t docker.io/reanahub/reana-client .
+    print_heading "Building Docker image"
+    run_cmd docker build -t docker.io/reanahub/reana-client .
 }
 
 docker_run() {
-    docker run --rm -v "$PWD"/tests:/home/reana/tests -v "$PWD"/scripts:/home/reana/scripts --entrypoint /bin/bash docker.io/reanahub/reana-client -c 'pytest tests'
+    print_heading "Running Python tests in Docker"
+    run_cmd docker run --rm -v "$PWD"/tests:/home/reana/tests -v "$PWD"/scripts:/home/reana/scripts --entrypoint /bin/bash docker.io/reanahub/reana-client -c 'pytest tests'
 }
 
 docs_cli_api() {
+    print_heading "Checking CLI API documentation"
     cli_docs_url=https://raw.githubusercontent.com/reanahub/docs.reana.io/master/docs/reference/reana-client-cli-api/index.md
     docs_differ_error_msg='Current reana-client differs with the documentation. Please update http://docs.reana.io/reference/reana-client-cli-api/.'
-    curl -fsS "$cli_docs_url" -o cli_api.md
-    (python scripts/generate_cli_api.py --check cli_api.md || (echo "$docs_differ_error_msg" && exit 1))
+    run_cmd curl -fsS "$cli_docs_url" -o cli_api.md
+    if ! run_cmd python scripts/generate_cli_api.py --check cli_api.md; then
+        print_error "$docs_differ_error_msg"
+        exit 1
+    fi
     rm cli_api.md
 }
 
 docs_cli_commands() {
+    print_heading "Checking CLI command list"
+    print_command "reana-client --help >cmd_list.txt"
     reana-client --help >cmd_list.txt
-    diff -q -w docs/cmd_list.txt cmd_list.txt
+    run_cmd diff -q -w docs/cmd_list.txt cmd_list.txt
     rm cmd_list.txt
 }
 
 docs_sphinx() {
-    sphinx-build -qnNW docs docs/_build/html
-    sphinx-build -qnNW -b doctest docs docs/_build/doctest
+    print_heading "Building Sphinx documentation"
+    run_cmd sphinx-build -qnNW docs docs/_build/html
+    run_cmd sphinx-build -qnNW -b doctest docs docs/_build/doctest
 }
 
 format_black() {
-    black --check .
+    print_heading "Checking Python formatting"
+    run_cmd black --check .
 }
 
 format_prettier() {
-    prettier -c .
+    print_heading "Checking formatting of Markdown and other files"
+    run_cmd prettier -c .
 }
 
 format_shfmt() {
-    shfmt -d .
+    print_heading "Checking shell script formatting"
+    run_cmd shfmt -d .
 }
 
 lint_commitlint() {
+    print_heading "Linting commit messages"
     from=${2:-master}
     to=${3:-HEAD}
     pr=${4:-[0-9]+}
-    if command -v commitlint >/dev/null 2>&1; then
-        commitlint --from="$from" --to="$to"
+    if [ -n "${4:-}" ]; then
+        pr_missing="Headline does not end with '(#$4)'"
     else
-        npx commitlint --from="$from" --to="$to"
+        pr_missing="Headline does not end with a PR number"
     fi
+    if command -v commitlint >/dev/null 2>&1; then
+        run_cmd commitlint --from="$from" --to="$to"
+    else
+        run_cmd npx commitlint --from="$from" --to="$to"
+    fi
+    print_heading "Checking PR numbers and merge commits in $from..$to"
     found=0
     while IFS= read -r line; do
         commit_hash=$(echo "$line" | cut -d ' ' -f 1)
@@ -68,7 +143,7 @@ lint_commitlint() {
         fi
         # (ii) check presence of PR number
         if ! echo "$commit_title" | grep -qE "\(#$pr\)$"; then
-            echo "✖   Headline does not end by '(#$pr)' PR number: $commit_title"
+            print_error "$pr_missing: $commit_title"
             found=1
         fi
         # (iii) check absence of merge commits in feature branches
@@ -76,7 +151,7 @@ lint_commitlint() {
             if echo "$commit_title" | grep -qE "^chore\(.*\): merge "; then
                 break # skip checking maint-to-master merge commits
             else
-                echo "✖   Merge commits are not allowed in feature branches: $commit_title"
+                print_error "Merge commits are not allowed in feature branches: $commit_title"
                 found=1
             fi
         fi
@@ -87,39 +162,49 @@ lint_commitlint() {
 }
 
 lint_flake8() {
-    flake8 .
+    print_heading "Linting Python code"
+    run_cmd flake8 .
 }
 
 lint_hadolint() {
+    print_heading "Linting Dockerfiles"
+    print_command "docker run -i --rm docker.io/hadolint/hadolint:v2.12.0 <Dockerfile"
     docker run -i --rm docker.io/hadolint/hadolint:v2.12.0 <Dockerfile
 }
 
 lint_jsonlint() {
-    find . -name "*.json" -exec jsonlint -q {} \+
+    print_heading "Linting JSON files"
+    run_cmd find . -name "*.json" -exec jsonlint -q {} \+
 }
 
 lint_manifest() {
-    check-manifest
+    print_heading "Checking Python manifest"
+    run_cmd check-manifest
 }
 
 lint_markdownlint() {
-    markdownlint-cli2 "**/*.md"
+    print_heading "Linting Markdown files"
+    run_cmd markdownlint-cli2 "**/*.md"
 }
 
 lint_pydocstyle() {
-    pydocstyle reana_client
+    print_heading "Linting Python docstrings"
+    run_cmd pydocstyle reana_client
 }
 
 lint_shellcheck() {
-    find . -name "*.sh" -exec shellcheck {} \+
+    print_heading "Linting shell scripts"
+    run_cmd find . -name "*.sh" -exec shellcheck {} \+
 }
 
 lint_yamllint() {
-    yamllint .
+    print_heading "Linting YAML files"
+    run_cmd yamllint .
 }
 
 python_tests() {
-    pytest
+    print_heading "Running Python tests"
+    run_cmd pytest
 }
 
 all() {
@@ -141,10 +226,12 @@ all() {
     lint_shellcheck
     lint_yamllint
     python_tests
+    print_success "All checks passed."
 }
 
 help() {
     echo "Usage: $0 [options]"
+    echo "Run the given checks in order; use --all alone and --lint-commitlint last."
     echo "Options:"
     echo "  --all                  Perform all checks [default]"
     echo "  --docker-build         Check Docker build"
@@ -168,32 +255,49 @@ help() {
     echo "  --python-tests         Check Python test suite"
 }
 
-if [ $# -eq 0 ]; then
+if [ $# -eq 0 ] || [ "$*" = --all ]; then
     all
     exit 0
 fi
 
-arg="$1"
-case $arg in
---all) all ;;
---help) help ;;
---docker-build) docker_build ;;
---docker-run) docker_run ;;
---docs-cli-api) docs_cli_api ;;
---docs-cli-commands) docs_cli_commands ;;
---docs-sphinx) docs_sphinx ;;
---format-black) format_black ;;
---format-prettier) format_prettier ;;
---format-shfmt) format_shfmt ;;
---lint-commitlint) lint_commitlint "$@" ;;
---lint-flake8) lint_flake8 ;;
---lint-hadolint) lint_hadolint ;;
---lint-jsonlint) lint_jsonlint ;;
---lint-manifest) lint_manifest ;;
---lint-markdownlint) lint_markdownlint ;;
---lint-pydocstyle) lint_pydocstyle ;;
---lint-shellcheck) lint_shellcheck ;;
---lint-yamllint) lint_yamllint ;;
---python-tests) python_tests ;;
-*) echo "[ERROR] Invalid argument '$arg'. Exiting." && help && exit 1 ;;
-esac
+while [ $# -gt 0 ]; do
+    case $1 in
+    --help)
+        help
+        exit 0
+        ;;
+    --docker-build) docker_build ;;
+    --docker-run) docker_run ;;
+    --docs-cli-api) docs_cli_api ;;
+    --docs-cli-commands) docs_cli_commands ;;
+    --docs-sphinx) docs_sphinx ;;
+    --format-black) format_black ;;
+    --format-prettier) format_prettier ;;
+    --format-shfmt) format_shfmt ;;
+    --lint-commitlint)
+        # Takes the remaining arguments: FROM, TO and PR number.
+        if [ $# -gt 4 ] || [[ ${2-} == --* || ${3-} == --* || ${4-} == --* ]]; then
+            print_error "Use --lint-commitlint last, followed only by FROM, TO and PR."
+            exit 1
+        fi
+        lint_commitlint "$@"
+        break
+        ;;
+    --lint-flake8) lint_flake8 ;;
+    --lint-hadolint) lint_hadolint ;;
+    --lint-jsonlint) lint_jsonlint ;;
+    --lint-manifest) lint_manifest ;;
+    --lint-markdownlint) lint_markdownlint ;;
+    --lint-pydocstyle) lint_pydocstyle ;;
+    --lint-shellcheck) lint_shellcheck ;;
+    --lint-yamllint) lint_yamllint ;;
+    --python-tests) python_tests ;;
+    *)
+        print_error "Invalid argument '$1'."
+        help >&2
+        exit 1
+        ;;
+    esac
+    shift
+done
+print_success "All checks passed."

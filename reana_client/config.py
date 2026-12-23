@@ -235,16 +235,13 @@ RUN_STATUSES = [
 ]
 """Available run statuses."""
 
-PRINTER_COLOUR_SUCCESS = "green"
-"""Default colour for success messages on terminal."""
-
 PRINTER_COLOUR_WARNING = "yellow"
 """Default colour for warning messages on terminal."""
 
 PRINTER_COLOUR_ERROR = "red"
 """Default colour for error messages on terminal."""
 
-PRINTER_COLOUR_INFO = "cyan"
+PRINTER_COLOUR_INFO = "blue"
 """Default colour for info messages on terminal."""
 
 JOB_STATUS_TO_MSG_COLOR = {

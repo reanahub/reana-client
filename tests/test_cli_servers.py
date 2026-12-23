@@ -225,7 +225,9 @@ def test_remove_missing_metadata_and_local_escape(offline):
     result = CliRunner().invoke(cli, ["server-remove", "a.example"])
     assert result.exit_code == 1 and "metadata is missing" in result.output
     assert storage.load_config() == before
-    assert "not revoked" in invoke("server-remove", "a.example", "--local-only")
+    assert "Warning: Remote credentials were not revoked." in invoke(
+        "server-remove", "a.example", "--local-only"
+    )
     assert storage.load_config() == storage.empty_config()
 
 

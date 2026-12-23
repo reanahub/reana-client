@@ -8,12 +8,13 @@
 
 """reana-client output print configuration."""
 
+import os
+
 import click
 
 from reana_client.config import (
     PRINTER_COLOUR_ERROR,
     PRINTER_COLOUR_INFO,
-    PRINTER_COLOUR_SUCCESS,
     PRINTER_COLOUR_WARNING,
 )
 
@@ -21,13 +22,18 @@ from reana_client.config import (
 def display_message(msg, msg_type=None, indented=False, err=None):
     """Display messages in console.
 
-    Success messages and plain messages report the results of a command and
-    go to standard output. Errors, warnings and notes (info) go to standard
-    error, so that they do not mix with the results that programs read.
+    Notes (info) are ``==>`` headings that say what is happening; only their
+    first line is bold. Success messages and plain messages are regular
+    lines with the results. Warnings and errors start with ``Warning:`` and
+    ``Error:``.
+
+    Success messages and plain messages go to standard output. Errors,
+    warnings and notes go to standard error, so that they do not mix with
+    the results that programs read.
 
     :param msg: Message to display
     :param msg_type: Type of message (success/info/warning/error)
-    :param indented: Message indented or not
+    :param indented: Whether to indent a result under the heading above it
     :param err: Whether to display on standard error whatever the type of
         message, for example for notes without a type or for results that
         look like errors
@@ -36,38 +42,25 @@ def display_message(msg, msg_type=None, indented=False, err=None):
     :type indented: bool
     :type err: bool
     """
-    msg_color_map = {
-        "success": PRINTER_COLOUR_SUCCESS,
-        "warning": PRINTER_COLOUR_WARNING,
-        "error": PRINTER_COLOUR_ERROR,
-        "info": PRINTER_COLOUR_INFO,
-    }
-    msg_color = msg_color_map.get(msg_type, "")
     if err is None:
         err = msg_type in ["error", "warning", "info"]
+    # Click does not honour NO_COLOR by itself.
+    color = False if os.environ.get("NO_COLOR") else None
 
     if msg_type == "info":
-        if indented:
-            click.secho(
-                "  -> {}: ".format(msg_type.upper()),
-                bold=True,
-                nl=False,
-                err=err,
-                fg=msg_color,
-            )
-            click.secho("{}".format(msg), err=err, nl=True)
-        else:
-            click.secho("==> ", bold=True, err=err, nl=False)
-            click.secho("{}".format(msg), bold=True, err=err, nl=True)
-    elif msg_type in ["error", "warning", "success"]:
-        prefix_tpl = "  -> {}: " if indented else "==> {}: "
-        click.secho(
-            prefix_tpl.format(msg_type.upper()),
-            bold=True,
-            nl=False,
-            err=err,
-            fg=msg_color,
+        title, newline, body = str(msg).partition("\n")
+        line = (
+            click.style("==> ", fg=PRINTER_COLOUR_INFO, bold=True)
+            + click.style(title, bold=True)
+            + newline
+            + body
         )
-        click.secho("{}".format(msg), bold=False, err=err, nl=True)
+    elif msg_type in ["error", "warning"]:
+        label, colour = {
+            "error": ("Error", PRINTER_COLOUR_ERROR),
+            "warning": ("Warning", PRINTER_COLOUR_WARNING),
+        }[msg_type]
+        line = click.style(f"{label}:", fg=colour, bold=True) + f" {msg}"
     else:
-        click.secho("{}".format(msg), err=err, nl=True)
+        line = f"  {msg}" if indented else str(msg)
+    click.echo(line, err=err, color=color)

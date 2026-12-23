@@ -860,7 +860,7 @@ def test_workflow_create_failed(client_config):
     env = client_config("localhost")
     runner = CliRunner(env=env)
     result = runner.invoke(cli, ["create"])
-    message = "ERROR: No REANA specification file (reana.yaml) found"
+    message = "Error: No REANA specification file (reana.yaml) found"
     assert message in result.output
     assert result.exit_code == 1
 
@@ -1425,7 +1425,7 @@ def test_follow_live_logs_disabled(client_config):
             assert result.exit_code == 0
             assert (
                 result.output
-                == """==> ERROR: Live logs are not enabled, please rerun the command without the --follow flag.
+                == """Error: Live logs are not enabled, please rerun the command without the --follow flag.
 """
             )
 
@@ -1681,7 +1681,7 @@ def test_close_interactive_session(client_config):
 def test_multiple_specifications(create_yaml_workflow_schema, client_config):
     env = client_config("localhost")
     runner = CliRunner(env=env)
-    message = "ERROR: Found 2 REANA specification files " "(reana.yaml, reana.yml)."
+    message = "Error: Found 2 REANA specification files " "(reana.yaml, reana.yml)."
     with runner.isolated_filesystem():
         with open("reana.yaml", "w") as reana_schema:
             reana_schema.write(create_yaml_workflow_schema)
@@ -1710,7 +1710,7 @@ def test_yml_ext_specification(create_yaml_workflow_schema, client_config):
         assert "Valid REANA specification file." in result.output
 
     # A bundle without a reana.yaml/reana.yml is rejected client-side.
-    message = "ERROR: No REANA specification file (reana.yaml) found."
+    message = "Error: No REANA specification file (reana.yaml) found."
     with runner.isolated_filesystem():
         with open("reana.json", "w") as reana_schema:
             reana_schema.write(create_yaml_workflow_schema)

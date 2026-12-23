@@ -40,3 +40,102 @@ def test_display_message_chosen_stream(capsys, msg_type):
     out, err = capsys.readouterr()
     assert "to stderr" in err and "to stderr" not in out
     assert "to stdout" in out and "to stdout" not in err
+
+
+@pytest.mark.parametrize(
+    ("msg_type", "indented", "expected"),
+    [
+        ("info", False, "==> Uploading files\n"),
+        ("success", False, "File code/fit.C was successfully uploaded.\n"),
+        ("success", True, "  File code/fit.C was successfully uploaded.\n"),
+        (None, False, "plain result\n"),
+        ("warning", True, "Warning: Something odd.\n"),
+        ("error", False, "Error: Something broke.\n"),
+    ],
+)
+def test_display_message_format(capsys, monkeypatch, msg_type, indented, expected):
+    """Notes are headings, results regular lines, problems labelled."""
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    msg = {
+        "info": "Uploading files",
+        "success": "File code/fit.C was successfully uploaded.",
+        None: "plain result",
+        "warning": "Something odd.",
+        "error": "Something broke.",
+    }[msg_type]
+    display_message(msg, msg_type=msg_type, indented=indented)
+    out, err = capsys.readouterr()
+    assert out + err == expected
+
+
+def test_display_message_colours_only_the_heading_line(monkeypatch):
+    """Only the first line of a note is bold, and NO_COLOR disables colour."""
+    import click
+    from click.testing import CliRunner
+
+    @click.command()
+    def render():
+        display_message("Title\nBody", msg_type="info", err=False)
+        display_message("Failed.", msg_type="error", err=False)
+
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    coloured = CliRunner().invoke(render, color=True).output
+    assert coloured.startswith("\x1b[34m\x1b[1m==> \x1b[0m\x1b[1mTitle\x1b[0m\nBody\n")
+    assert "\x1b[31m\x1b[1mError:\x1b[0m Failed.\n" in coloured
+    monkeypatch.setenv("NO_COLOR", "1")
+    plain = CliRunner().invoke(render, color=True).output
+    assert plain == "==> Title\nBody\nError: Failed.\n"
+
+
+@pytest.mark.parametrize(
+    ("tty", "no_color", "expected"),
+    [
+        (False, None, "Error: Broke."),
+        (True, None, "\x1b[31m\x1b[1mError:\x1b[0m Broke."),
+        (True, "1", "Error: Broke."),
+    ],
+)
+def test_log_messages_are_labelled_like_warnings_and_errors(
+    monkeypatch, tty, no_color, expected
+):
+    """Log records read ``Error: ...``, coloured only on a terminal."""
+    import logging
+
+    from reana_client.cli import LabelFormatter
+
+    monkeypatch.setattr("sys.stderr.isatty", lambda: tty)
+    if no_color:
+        monkeypatch.setenv("NO_COLOR", no_color)
+    else:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+    formatter = LabelFormatter("%(message)s")
+
+    def record(level, msg):
+        return logging.LogRecord("test", level, __file__, 1, msg, None, None)
+
+    assert formatter.format(record(logging.ERROR, "Broke.")) == expected
+    if not tty:
+        assert formatter.format(record(logging.WARNING, "Odd.")) == "Warning: Odd."
+        assert formatter.format(record(logging.INFO, "Note.")) == "Info: Note."
+
+
+def test_no_color_reaches_direct_click_output_of_subcommands(monkeypatch):
+    """NO_COLOR also removes colour that commands print with click.secho()."""
+    import click
+    from click.testing import CliRunner
+
+    from reana_client.cli import cli
+
+    @click.command(name="paint")
+    def paint():
+        click.secho("green", fg="green")
+
+    cli.add_command(paint)
+    try:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+        assert "\x1b[" in CliRunner().invoke(cli, ["paint"], color=True).output
+        monkeypatch.setenv("NO_COLOR", "1")
+        plain = CliRunner().invoke(cli, ["paint"], color=True).output
+        assert plain == "green\n"
+    finally:
+        cli.commands.pop("paint")

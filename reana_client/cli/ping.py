@@ -423,7 +423,7 @@ def server_remove(ctx, url, local_only):
     try:
         server, unrevoked = remove_server(url, local_only)
         if unrevoked:
-            click.echo("[WARNING] Remote credentials were not revoked.", err=True)
+            display_message("Remote credentials were not revoked.", msg_type="warning")
         display_message(f"Removed saved REANA server: {server}")
     except (AuthenticationError, CredentialStoreError, ValueError, OSError) as error:
         display_message(str(error), msg_type="error")

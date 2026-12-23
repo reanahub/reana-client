@@ -12,14 +12,17 @@ import click
 import requests
 import logging
 import traceback
-import time
+from bravado.exception import HTTPError
 from reana_client.cli.utils import add_access_token_options, check_connection
 from reana_commons.gherkin_parser.parser import (
     parse_and_run_tests,
     AnalysisTestStatus,
 )
 from reana_commons.gherkin_parser.data_fetcher import DataFetcherBase
-from reana_commons.gherkin_parser.errors import FeatureFileError
+from reana_commons.gherkin_parser.errors import (
+    FeatureFileError,
+    StepDefinitionNotFound,
+)
 from reana_client.printer import display_message
 from reana_client.api.client import (
     list_files,
@@ -30,6 +33,15 @@ from reana_client.api.client import (
     download_file,
 )
 from reana_client.cli.utils import add_workflow_option
+
+
+def describe_test_file_error(test_file, error):
+    """Say why a test file could not be run."""
+    if isinstance(error, FileNotFoundError):
+        return f"Test file {test_file} not found."
+    if isinstance(error, (OSError, UnicodeDecodeError)):
+        return f"Test file {test_file} cannot be read."
+    return f"Error parsing feature file {test_file}: {error}"
 
 
 class DataFetcherClient(DataFetcherBase):
@@ -97,7 +109,6 @@ def test(ctx, workflow, test_files, access_token):
         $ reana-client test -w myanalysis
         $ reana-client test -w myanalysis -n test1.feature -n test2.feature
     """
-    start_time = time.time()
     try:
         workflow_status = get_workflow_status(
             workflow=workflow, access_token=access_token
@@ -109,7 +120,13 @@ def test(ctx, workflow, test_files, access_token):
     except Exception as e:
         logging.debug(traceback.format_exc())
         logging.debug(str(e))
-        display_message(f"Could not find workflow ``{workflow}``.", msg_type="error")
+        # Keep the server's explanation for other errors, such as a missing role.
+        cause = e.__cause__
+        if isinstance(cause, HTTPError) and cause.response.status_code != 404:
+            message = str(e)
+        else:
+            message = f"Could not find workflow ``{workflow}``."
+        display_message(message, msg_type="error")
         sys.exit(1)
 
     if status != "finished":
@@ -133,44 +150,52 @@ def test(ctx, workflow, test_files, access_token):
             sys.exit(1)
 
     passed = 0
-    failed = 0
+    skipped = 0
+    failed = []
+
+    def report_failed_scenarios():
+        """Name each failed scenario in an error, also before an early exit."""
+        for test_file, scenario in failed:
+            display_message(
+                f'Scenario "{scenario}" in {test_file} failed.', msg_type="error"
+            )
+
     data_fetcher = DataFetcherClient(access_token)
     for test_file in test_files:
-        click.echo("\n", nl=False, err=True)
-        display_message(f'Testing file "{test_file}"...', msg_type="info")
+        display_message(f"Testing file {test_file}", msg_type="info")
         try:
             results = parse_and_run_tests(test_file, workflow_name, data_fetcher)
-        except FileNotFoundError as e:
+        except (
+            OSError,
+            UnicodeDecodeError,
+            FeatureFileError,
+            StepDefinitionNotFound,
+        ) as e:
             logging.debug(traceback.format_exc())
             logging.debug(str(e))
-            display_message(f"Test file {test_file} not found.", msg_type="error")
-            sys.exit(1)
-        except FeatureFileError as e:
-            logging.debug(traceback.format_exc())
-            logging.debug(str(e))
-            display_message(
-                f"Error parsing feature file {test_file}: {e}", msg_type="error"
-            )
+            report_failed_scenarios()
+            display_message(describe_test_file_error(test_file, e), msg_type="error")
             sys.exit(1)
 
         for scenario in results[1]:
+            # Failed scenarios are results too, so keep them on stdout.
             if scenario.result == AnalysisTestStatus.failed:
-                # Failed scenarios are results too, so keep them on stdout.
-                display_message(
-                    f'Scenario "{scenario.scenario}"',
-                    msg_type="error",
-                    indented=True,
-                    err=False,
-                )
-                failed += 1
+                display_message(f'Scenario "{scenario.scenario}" failed.')
+                display_message(f"Step: {scenario.failed_testcase}", indented=True)
+                display_message(f"Reason: {scenario.error_log}", indented=True)
+                failed.append((test_file, scenario.scenario))
+            elif scenario.result == AnalysisTestStatus.skipped:
+                display_message(f'Scenario "{scenario.scenario}" skipped.')
+                skipped += 1
             else:
-                display_message(
-                    f'Scenario "{scenario.scenario}"', msg_type="success", indented=True
-                )
+                display_message(f'Scenario "{scenario.scenario}" passed.')
                 passed += 1
 
-    end_time = time.time()
-    duration = round(end_time - start_time)
-    click.echo(f"\n{passed} passed, {failed} failed in {duration}s")
-    if failed > 0:
+    display_message("Test results", msg_type="info")
+    # Like pytest, show only the outcomes that occurred.
+    outcomes = ((passed, "passed"), (len(failed), "failed"), (skipped, "skipped"))
+    verdict = ", ".join(f"{n} {outcome}" for n, outcome in outcomes if n)
+    click.echo(verdict or "0 passed")
+    report_failed_scenarios()
+    if failed:
         sys.exit(1)

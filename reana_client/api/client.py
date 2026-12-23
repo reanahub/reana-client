@@ -435,7 +435,7 @@ def get_workflow_status(workflow, access_token):
                 e.response.status_code, e.response.reason, server_message(e.response)
             )
         )
-        raise Exception(server_message(e.response))
+        raise Exception(server_message(e.response)) from e
     except Exception as e:
         raise e
 

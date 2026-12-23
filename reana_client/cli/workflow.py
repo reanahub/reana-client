@@ -1118,16 +1118,14 @@ def workflow_validate(
         sys.exit(1)
 
     for warning in report.get("warnings") or []:
-        display_message(
-            warning.get("message", str(warning)), msg_type="warning", indented=True
-        )
+        display_message(warning.get("message", str(warning)), msg_type="warning")
 
     if pull:
         # Deep image checks run locally: pull each image the server reported and
         # inspect its UID/GIDs against every effective step runtime identity.
         # Needs a local container engine; degrades to a warning if none exists.
         for finding in check_images_locally(report.get("environments") or []):
-            display_message(finding["message"], msg_type="warning", indented=True)
+            display_message(finding["message"], msg_type="warning")
 
     valid = report.get("valid")
     if not isinstance(valid, bool):
@@ -1136,7 +1134,6 @@ def workflow_validate(
             "The REANA server replied with an unexpected validation report "
             "(valid: {!r}).".format(valid),
             msg_type="error",
-            indented=True,
         )
         valid = False
     if valid:
@@ -1150,9 +1147,7 @@ def workflow_validate(
             display_message("Valid REANA specification file.", msg_type="success")
     else:
         for error in report.get("errors") or []:
-            display_message(
-                error.get("message", str(error)), msg_type="error", indented=True
-            )
+            display_message(error.get("message", str(error)), msg_type="error")
         display_message(
             "{0} is not a valid REANA specification.".format(filename),
             msg_type="error",

@@ -8,12 +8,18 @@
 
 """REANA client test tests."""
 
+import pytest
 from click.testing import CliRunner
 from reana_client.cli import cli
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+from bravado.exception import HTTPError
 
 from reana_commons.gherkin_parser.parser import AnalysisTestStatus, TestResult
-from reana_commons.gherkin_parser.errors import FeatureFileError
+from reana_commons.gherkin_parser.errors import (
+    FeatureFileError,
+    StepDefinitionNotFound,
+)
 from dataclasses import replace
 
 passed_test = TestResult(
@@ -88,6 +94,46 @@ def test_test_workflow_not_finished(mock_get_workflow_status, client_config):
         assert result.exit_code == 1
 
 
+@pytest.mark.parametrize(
+    "status_code, server_message, expected",
+    [
+        (
+            404,
+            "Workflow myanalysis does not exist.",
+            "Could not find workflow ``myanalysis``.",
+        ),
+        (
+            403,
+            "User does not have the required 'reana' role.",
+            "User does not have the required 'reana' role.",
+        ),
+        (400, "Malformed request.", "Malformed request."),
+    ],
+)
+def test_test_workflow_lookup_errors(
+    status_code, server_message, expected, client_config
+):
+    """Test that only an unknown workflow hides the server's explanation."""
+    response = Mock(
+        status_code=status_code,
+        reason="Error",
+        json=Mock(return_value={"message": server_message}),
+    )
+    api_client = Mock()
+    api_client.api.get_workflow_status.return_value.result.side_effect = HTTPError(
+        response
+    )
+    runner = CliRunner(env=client_config("localhost"))
+    with runner.isolation():
+        with patch("reana_client.api.client.current_rs_api_client", api_client):
+            result = runner.invoke(
+                cli,
+                ["test", "-w", "myanalysis", "-n", "test.feature", "-t", "000000"],
+            )
+    assert result.output == f"Error: {expected}\n"
+    assert result.exit_code == 1
+
+
 @patch(
     "reana_client.cli.test.get_workflow_status",
     return_value={"status": "deleted", "name": "myanalysis"},
@@ -158,7 +204,7 @@ def test_test_no_test_files_with_test_file_option(
                 "test_analysis.feature",
             ],
         )
-        assert 'Testing file "test_analysis.feature"' in result.output
+        assert "Testing file test_analysis.feature\n" in result.output
 
 
 @patch(
@@ -194,9 +240,9 @@ def test_test_multiple_test_files_with_test_file_option(
                 "use_this.feature",
             ],
         )
-        assert 'Testing file "use_this.feature"' in result.output
-        assert 'Testing file "test_analysis.feature"' not in result.output
-        assert 'Testing file "test_analysis2.feature"' not in result.output
+        assert "Testing file use_this.feature\n" in result.output
+        assert "Testing file test_analysis.feature\n" not in result.output
+        assert "Testing file test_analysis2.feature\n" not in result.output
 
 
 @patch(
@@ -230,8 +276,8 @@ def test_test_files_from_spec(
             cli,
             ["test", "-w", "myanalysis", "-t", "000000"],
         )
-        assert 'Testing file "use-me.feature"' in result.output
-        assert 'Testing file "me-too.feature"' in result.output
+        assert "Testing file use-me.feature\n" in result.output
+        assert "Testing file me-too.feature\n" in result.output
 
 
 @patch(
@@ -328,8 +374,8 @@ def test_test_multiple_test_files(
                 "test_analysis2.feature",
             ],
         )
-        assert 'Testing file "test_analysis.feature"' in result.output
-        assert 'Testing file "test_analysis2.feature"' in result.output
+        assert "Testing file test_analysis.feature\n" in result.output
+        assert "Testing file test_analysis2.feature\n" in result.output
 
 
 @patch(
@@ -354,7 +400,10 @@ def test_test_all_scenarios_pass(
             cli,
             ["test", "-w", "myanalysis", "-n", "test_analysis.feature", "-t", "000000"],
         )
-        assert "SUCCESS" in result.output and "ERROR" not in result.output
+        assert 'Scenario "scenario1" passed.\n' in result.output
+        assert 'Scenario "scenario2" passed.\n' in result.output
+        assert result.output.endswith("==> Test results\n2 passed\n")
+        assert "Error:" not in result.output
         assert result.exit_code == 0
 
 
@@ -380,7 +429,11 @@ def test_test_all_scenarios_fail(
             cli,
             ["test", "-w", "myanalysis", "-n", "test_analysis.feature", "-t", "000000"],
         )
-        assert "ERROR" in result.output and "SUCCESS" not in result.output
+        assert 'Scenario "scenario1" failed.\n' in result.output
+        assert "  Step: Scenario to fail\n  Reason: Test designed to fail\n" in (
+            result.output
+        )
+        assert "passed" not in result.output
         assert result.exit_code == 1
 
 
@@ -407,8 +460,106 @@ def test_test_some_scenarios_pass(
             ["test", "-w", "myanalysis", "-n", "test_analysis.feature", "-t", "000000"],
         )
         # Failed scenarios are results too, so they stay on standard output.
-        assert "SUCCESS" in result.stdout and "ERROR" in result.stdout
-        assert "1 passed, 1 failed" in result.stdout
-        assert "Testing file" in result.stderr
-        assert "Testing file" not in result.stdout
+        assert result.stdout == (
+            'Scenario "scenario1" passed.\n'
+            'Scenario "scenario2" failed.\n'
+            "  Step: Scenario to fail\n"
+            "  Reason: Test designed to fail\n"
+            "1 passed, 1 failed\n"
+        )
+        # Headings and the closing error for each failure go to stderr.
+        assert result.stderr == (
+            "==> Testing file test_analysis.feature\n"
+            "==> Test results\n"
+            'Error: Scenario "scenario2" in test_analysis.feature failed.\n'
+        )
         assert result.exit_code == 1
+
+
+skipped_test = replace(
+    passed_test, scenario="scenario3", result=AnalysisTestStatus.skipped
+)
+
+
+@pytest.mark.parametrize(
+    ("results", "verdict", "exit_code"),
+    [
+        ([skipped_test], "1 skipped", 0),
+        ([passed_test, failed_test, skipped_test], "1 passed, 1 failed, 1 skipped", 1),
+    ],
+)
+@patch(
+    "reana_client.cli.test.get_workflow_status",
+    return_value={"status": "finished", "name": "myanalysis"},
+)
+def test_test_skipped_scenarios_are_not_passes(
+    mock_workflow_status, client_config, streams_runner, results, verdict, exit_code
+):
+    """Skipped scenarios are reported and counted as skipped, not as passed."""
+    runner = streams_runner(env=client_config("localhost"))
+    with patch(
+        "reana_client.cli.test.parse_and_run_tests",
+        return_value=("myanalysis", results),
+    ):
+        result = runner.invoke(
+            cli,
+            ["test", "-w", "myanalysis", "-n", "test_analysis.feature", "-t", "000000"],
+        )
+    assert 'Scenario "scenario3" skipped.\n' in result.stdout
+    assert result.stdout.endswith(f"{verdict}\n")
+    assert result.exit_code == exit_code
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (FileNotFoundError(), "Test file missing.feature not found."),
+        (IsADirectoryError(), "Test file missing.feature cannot be read."),
+        (
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+            "Test file missing.feature cannot be read.",
+        ),
+        (
+            FeatureFileError("Bad syntax"),
+            "Error parsing feature file missing.feature: Bad syntax",
+        ),
+        (
+            StepDefinitionNotFound("No step definition found for step: Odd"),
+            "Error parsing feature file missing.feature: "
+            "No step definition found for step: Odd",
+        ),
+    ],
+)
+@patch(
+    "reana_client.cli.test.get_workflow_status",
+    return_value={"status": "finished", "name": "myanalysis"},
+)
+def test_test_early_exit_still_names_failed_scenarios(
+    mock_workflow_status, client_config, streams_runner, error, message
+):
+    """A later file error keeps the errors of the scenarios that failed before."""
+    runner = streams_runner(env=client_config("localhost"))
+    with patch(
+        "reana_client.cli.test.parse_and_run_tests",
+        side_effect=[("myanalysis", [failed_test]), error],
+    ):
+        result = runner.invoke(
+            cli,
+            [
+                "test",
+                "-w",
+                "myanalysis",
+                "-n",
+                "failed.feature",
+                "-n",
+                "missing.feature",
+            ]
+            + ["-t", "000000"],
+        )
+    assert result.stderr == (
+        "==> Testing file failed.feature\n"
+        "==> Testing file missing.feature\n"
+        'Error: Scenario "scenario2" in failed.feature failed.\n'
+        f"Error: {message}\n"
+    )
+    assert result.exit_code == 1

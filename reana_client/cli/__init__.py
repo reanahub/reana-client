@@ -30,7 +30,19 @@ DEBUG_LOG_FORMAT = (
     "%(levelname)s - %(message)s"
 )
 
-LOG_FORMAT = "[%(levelname)s] %(message)s"
+
+class LabelFormatter(logging.Formatter):
+    """Label log messages like the warnings and errors of the client."""
+
+    COLOURS = {"WARNING": "yellow", "ERROR": "red", "CRITICAL": "red"}
+
+    def format(self, record):
+        """Prefix the message with its level, such as ``Warning:``."""
+        label = f"{record.levelname.title()}:"
+        colour = self.COLOURS.get(record.levelname)
+        if colour and sys.stderr.isatty() and not os.environ.get("NO_COLOR"):
+            label = click.style(label, fg=colour, bold=True)
+        return f"{label} {super().format(record)}"
 
 
 class Config(object):
@@ -78,6 +90,10 @@ class ReanaCLI(click.Group):
         from reana_client.config import connection_scope, check_retired_environment
         from reana_client.printer import display_message
 
+        # Click does not honour NO_COLOR by itself; this reaches every
+        # subcommand's direct click.secho() and click.style() output.
+        if os.environ.get("NO_COLOR"):
+            ctx.color = False
         protected = getattr(ctx, "_protected_args", None)
         if protected is None:  # Click before 8.2
             protected = ctx.protected_args
@@ -131,9 +147,11 @@ class ReanaCLI(click.Group):
 @click.pass_obj
 def cli(obj, ctx, loglevel):
     """REANA client for interacting with REANA server."""
-    logging.basicConfig(
-        format=DEBUG_LOG_FORMAT if loglevel == "DEBUG" else LOG_FORMAT,
-        stream=sys.stderr,
-        level=loglevel,
+    handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(
+        logging.Formatter(DEBUG_LOG_FORMAT)
+        if loglevel == "DEBUG"
+        else LabelFormatter("%(message)s")
     )
+    logging.basicConfig(handlers=[handler], level=loglevel)
     ctx.obj = obj or Config()

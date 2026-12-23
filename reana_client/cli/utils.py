@@ -425,10 +425,15 @@ def format_data(parsed_filters, headers, tablib_data):
     filtered_data = list(tablib_data)
     for item in filtered_data:
         for filter_ in parsed_filters:
-            if (
-                filter_["column_value"] is not None
-                and filter_["column_value"] != item[filter_["column_name"]]
-            ):
+            expected = filter_["column_value"]
+            if expected is None:
+                continue
+            cell = item[filter_["column_name"]]
+            if isinstance(cell, list):
+                cell = ", ".join(map(str, cell)) if cell else None
+            elif isinstance(cell, bool):
+                cell = json.dumps(cell)
+            if cell is None or str(cell) != expected:
                 tablib_data.remove(item)
                 break
     return tablib_data, column_headers or []

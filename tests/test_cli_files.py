@@ -89,6 +89,106 @@ def test_list_files_ok(client_config):
             assert json_response[0]["name"] in response["items"][0]["name"]
 
 
+@pytest.mark.parametrize("size", [2590, 0, None])
+@pytest.mark.parametrize("options", [[], ["--human-readable"], ["--format", "size"]])
+def test_list_files_json_preserves_numeric_size(client_config, size, options):
+    """Test that JSON file sizes retain numbers and missing values."""
+    response = {
+        "items": [
+            {
+                "last-modified": "2026-12-23T00:00:00Z",
+                "name": "results.txt",
+                "size": {"raw": size, "human_readable": "unused in JSON"},
+            }
+        ]
+    }
+    runner = CliRunner(env=client_config("localhost"))
+    with runner.isolation():
+        with patch(
+            "reana_client.api.client.current_rs_api_client",
+            make_mock_api_client("reana-server")(response, Mock(status_code=200)),
+        ):
+            result = runner.invoke(
+                cli,
+                ["ls", "-t", "000000", "--workflow", "mytest.1", "--json", *options],
+            )
+
+    assert result.exit_code == 0, result.output
+    files = json.loads(result.output)
+    assert len(files) == 1
+    if "--format" not in options:
+        assert files[0]["name"] == "results.txt"
+    assert files[0]["size"] == size
+    assert type(files[0]["size"]) is type(size)
+
+
+@pytest.mark.parametrize("size", [815, 0])
+def test_list_files_json_format_filters_numeric_size(client_config, size):
+    """Combining column selection with a size filter retains typed JSON sizes."""
+    response = {
+        "items": [
+            {
+                "last-modified": "2026-12-23T00:00:00Z",
+                "name": f"file-{value}.txt",
+                "size": {"raw": value, "human_readable": "unused in JSON"},
+            }
+            for value in [815, 0, 200]
+        ]
+    }
+    runner = CliRunner(env=client_config("localhost"))
+    with patch(
+        "reana_client.api.client.current_rs_api_client",
+        make_mock_api_client("reana-server")(response, Mock(status_code=200)),
+    ):
+        result = runner.invoke(
+            cli,
+            [
+                "ls",
+                "-t",
+                "000000",
+                "-w",
+                "myanalysis",
+                "--json",
+                "--format",
+                f"name,size={size}",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    files = json.loads(result.output)
+    assert files == [{"name": f"file-{size}.txt", "size": size}]
+    assert type(files[0]["size"]) is int
+
+
+@pytest.mark.parametrize(
+    "options, expected_size", [([], "2590"), (["--human-readable"], "2.59 KB")]
+)
+def test_list_files_table_size_format(client_config, options, expected_size):
+    """Test that terminal file sizes keep the requested display format."""
+    response = {
+        "items": [
+            {
+                "last-modified": "2026-12-23T00:00:00Z",
+                "name": "results.txt",
+                "size": {"raw": 2590, "human_readable": "2.59 KB"},
+            }
+        ]
+    }
+    runner = CliRunner(env=client_config("localhost"))
+    with runner.isolation():
+        with patch(
+            "reana_client.api.client.current_rs_api_client",
+            make_mock_api_client("reana-server")(response, Mock(status_code=200)),
+        ):
+            result = runner.invoke(
+                cli, ["ls", "-t", "000000", "--workflow", "mytest.1", *options]
+            )
+
+    assert result.exit_code == 0, result.output
+    assert "results.txt" in result.output
+    assert expected_size in result.output
+
+
 def test_list_files_url(client_config):
     """Test list workflow workspace files' urls."""
     status_code = 200

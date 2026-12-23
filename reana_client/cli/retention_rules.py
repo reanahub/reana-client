@@ -21,6 +21,7 @@ from reana_client.cli.utils import (
     check_connection,
     display_formatted_output,
 )
+from reana_client.config import JSON
 from reana_client.printer import display_message
 
 
@@ -72,5 +73,8 @@ def retention_rules_list(
     sorted_rules = sorted(rules, key=lambda rule: rule["retention_days"])
 
     headers = ["workspace_files", "retention_days", "apply_on", "status"]
-    rows = [[rule[h] or "-" for h in headers] for rule in sorted_rules]
+    rows = [
+        [rule[h] if output_format == JSON else rule[h] or "-" for h in headers]
+        for rule in sorted_rules
+    ]
     display_formatted_output(rows, headers, _format, output_format)

@@ -269,6 +269,7 @@ def test_workflows_server_ok(client_config):
             message = "RUN_NUMBER"
             assert result.exit_code == 0
             assert message in result.output
+            assert "1 *" in result.output
 
 
 @pytest.mark.parametrize(
@@ -476,6 +477,202 @@ def test_workflows_valid_json(monkeypatch, client_config):
         ):
             result = runner.invoke(cli, ["list", "-v", "-t", reana_token, "--json"])
             assert result.exit_code == 0
+
+
+@pytest.mark.parametrize("run_number", ["3", "3.1"])
+@pytest.mark.parametrize("options", [[], ["--format", "run_number"]])
+def test_workflows_json_run_number_has_no_selection_marker(
+    client_config, run_number, options
+):
+    """Test that selecting a workflow does not decorate its JSON run number."""
+    workflow_name = "mytest." + run_number
+    response = [
+        {
+            "name": workflow_name,
+            "status": "running",
+            "created": "2026-12-23T00:00:00Z",
+            "progress": {},
+        }
+    ]
+    env = {**client_config("localhost"), "REANA_WORKON": workflow_name}
+    runner = CliRunner(env=env)
+    with patch("reana_client.api.client.get_workflows", return_value=response):
+        result = runner.invoke(cli, ["list", "-t", "000000", "--json", *options])
+
+    assert result.exit_code == 0, result.output
+    workflows = json.loads(result.output)
+    assert len(workflows) == 1
+    assert workflows[0]["run_number"] == run_number
+
+
+@pytest.mark.parametrize(
+    "options", [[], ["--format", "started,ended,id,user,duration,size"]]
+)
+def test_workflows_json_missing_values_are_null(client_config, options):
+    """Test that missing workflow metadata stays null in JSON output."""
+    response = [
+        {
+            "name": "mytest.1",
+            "created": "2026-12-23T00:00:00",
+            "status": "created",
+            "progress": {},
+        }
+    ]
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflows", return_value=response):
+        result = runner.invoke(cli, ["list", "-t", "000000", "--json", "-v", *options])
+
+    assert result.exit_code == 0, result.output
+    workflow = json.loads(result.output)[0]
+    for field in ["started", "ended", "id", "user", "duration", "size"]:
+        assert workflow[field] is None, (field, workflow[field])
+
+
+@pytest.mark.parametrize(
+    "size, expected", [(None, None), (-1, None), (0, 0), (2590, 2590)]
+)
+@pytest.mark.parametrize("options", [[], ["--human-readable"], ["--format", "size"]])
+def test_workflows_json_workspace_size_preserves_missing_and_zero(
+    client_config, size, expected, options
+):
+    """Test that JSON workspace sizes stay in bytes or null regardless of flags."""
+    response = [
+        {
+            "name": "mytest.1",
+            "created": "2026-12-23T00:00:00",
+            "status": "created",
+            "progress": {},
+            "size": {"raw": size, "human_readable": "unused in JSON"},
+        }
+    ]
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflows", return_value=response):
+        result = runner.invoke(
+            cli,
+            ["list", "-t", "000000", "--json", "--include-workspace-size", *options],
+        )
+
+    assert result.exit_code == 0, result.output
+    actual = json.loads(result.output)[0]["size"]
+    assert actual == expected
+    assert type(actual) is type(expected)
+
+
+@pytest.mark.parametrize(
+    "options", [[], ["--human-readable"], ["--format", "name,size"]]
+)
+def test_workflows_json_sorts_unknown_workspace_sizes_last(client_config, options):
+    """Test mixed known and unknown sizes sort without losing zero-byte sizes."""
+    size_cases = [
+        ("sentinel", {"raw": -1, "human_readable": ""}),
+        ("small", {"raw": 5, "human_readable": "5 Bytes"}),
+        ("null", {"raw": None, "human_readable": ""}),
+        ("empty", {"raw": 0, "human_readable": "0 Bytes"}),
+        ("absent", None),
+        ("large", {"raw": 2590, "human_readable": "2.59 KB"}),
+        ("missing", None),
+        ("no_raw", {}),
+    ]
+    response = []
+    for name, size in size_cases:
+        workflow = {
+            "name": name + ".1",
+            "created": "2026-12-23T00:00:00",
+            "status": "created",
+            "progress": {},
+        }
+        if name != "missing":
+            workflow["size"] = size
+        response.append(workflow)
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflows", return_value=response):
+        result = runner.invoke(
+            cli,
+            [
+                "list",
+                "-t",
+                "000000",
+                "--json",
+                "--include-workspace-size",
+                "--sort",
+                "size",
+                *options,
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    workflows = json.loads(result.output)
+    assert [workflow["name"] for workflow in workflows] == [
+        "large",
+        "small",
+        "empty",
+        "sentinel",
+        "null",
+        "absent",
+        "missing",
+        "no_raw",
+    ]
+    assert [workflow["size"] for workflow in workflows] == [
+        2590,
+        5,
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]
+    assert type(workflows[2]["size"]) is int
+
+
+def test_workflows_table_keeps_unknown_size_sentinel(client_config):
+    """Test that the JSON sentinel conversion does not change terminal output."""
+    response = [
+        {
+            "name": "mytest.1",
+            "created": "2026-12-23T00:00:00",
+            "status": "created",
+            "progress": {},
+            "size": {"raw": -1, "human_readable": ""},
+        }
+    ]
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflows", return_value=response):
+        result = runner.invoke(
+            cli,
+            ["list", "-t", "000000", "--include-workspace-size", "--format", "size"],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert [line.strip() for line in result.output.splitlines() if line.strip()] == [
+        "SIZE",
+        "-1",
+    ]
+
+
+def test_workflows_json_preserves_zero_duration(client_config):
+    """Test that a workflow finishing immediately has a numeric zero duration."""
+    response = [
+        {
+            "name": "mytest.1",
+            "created": "2026-12-23T00:00:00",
+            "status": "finished",
+            "progress": {
+                "run_started_at": "2026-12-23T00:00:00",
+                "run_finished_at": "2026-12-23T00:00:00",
+            },
+        }
+    ]
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflows", return_value=response):
+        result = runner.invoke(
+            cli, ["list", "-t", "000000", "--json", "--include-duration"]
+        )
+
+    assert result.exit_code == 0, result.output
+    duration = json.loads(result.output)[0]["duration"]
+    assert type(duration) is int
+    assert duration == 0
 
 
 def test_workflows_include_progress(client_config):
@@ -772,6 +969,106 @@ def test_workflows_shared_with(client_config):
             assert result.exit_code == 0
             assert "SHARED_WITH" in result.output
             assert "SHARED_BY" not in result.output
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [None, [], ["alice@example.org"], ["alice@example.org", "bob@example.org"]],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--shared"],
+        ["--shared-with", "anybody"],
+        ["--shared", "--format", "shared_with"],
+    ],
+)
+def test_workflows_json_shared_with_is_a_list(client_config, addresses, options):
+    """Test that JSON keeps visible recipients as a list, including an empty one."""
+    workflow = {
+        "name": "mytest.1",
+        "created": "2026-12-23T00:00:00",
+        "status": "created",
+        "progress": {},
+    }
+    if addresses is not None:
+        workflow["shared_with"] = addresses
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflows", return_value=[workflow]):
+        result = runner.invoke(cli, ["list", "-t", "000000", "--json", *options])
+
+    assert result.exit_code == 0, result.output
+    workflows = json.loads(result.output)
+    assert len(workflows) == 1
+    assert isinstance(workflows[0]["shared_with"], list)
+    assert workflows[0]["shared_with"] == (addresses if addresses is not None else [])
+
+
+def test_workflows_json_format_filters_shared_with_list(client_config):
+    """A recipient value filter still matches JSON lists and selects columns."""
+    workflows = [
+        {
+            "name": f"{name}.1",
+            "created": "2026-12-23T00:00:00",
+            "status": "created",
+            "progress": {},
+            "shared_with": addresses,
+        }
+        for name, addresses in [
+            ("matching", ["jane@example.org"]),
+            ("different", ["other@example.org"]),
+            ("unshared", []),
+        ]
+    ]
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflows", return_value=workflows):
+        result = runner.invoke(
+            cli,
+            [
+                "list",
+                "-t",
+                "000000",
+                "--shared",
+                "--json",
+                "--format",
+                "name,shared_with=jane@example.org",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == [
+        {"name": "matching", "shared_with": ["jane@example.org"]}
+    ]
+
+
+@pytest.mark.parametrize(
+    "addresses, expected",
+    [
+        ([], "-"),
+        (
+            ["alice@example.org", "bob@example.org"],
+            "alice@example.org, bob@example.org",
+        ),
+    ],
+)
+def test_workflows_table_shared_with_format(client_config, addresses, expected):
+    """Test that terminal recipients remain comma-separated or a placeholder."""
+    workflow = {
+        "name": "mytest.1",
+        "created": "2026-12-23T00:00:00",
+        "status": "created",
+        "progress": {},
+        "shared_with": addresses,
+    }
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflows", return_value=[workflow]):
+        result = runner.invoke(
+            cli, ["list", "-t", "000000", "--shared", "--format", "shared_with"]
+        )
+
+    assert result.exit_code == 0, result.output
+    lines = [line.strip() for line in result.output.splitlines() if line.strip()]
+    assert lines == ["SHARED_WITH", expected]
 
 
 def test_workflows_shared_by(client_config):
@@ -1234,6 +1531,135 @@ def test_get_workflow_status_ok(client_config):
             assert isinstance(json_response, list)
             assert len(json_response) == 1
             assert json_response[0]["name"] in response["name"]
+
+
+@pytest.mark.parametrize(
+    "progress, expected",
+    [
+        pytest.param(
+            {"total": {"total": 0}, "finished": {"total": 0}}, "-/-", id="zero-total"
+        ),
+        pytest.param(
+            {"total": {"total": 5}, "finished": {"total": 2}},
+            "2/5",
+            id="positive-total",
+        ),
+        pytest.param({"total": {"total": 5}}, "0/5", id="missing-finished"),
+        pytest.param({"total": {}}, "-/-", id="empty-total-object"),
+        pytest.param({}, None, id="missing-total"),
+        pytest.param({"total": None}, None, id="null-total"),
+    ],
+)
+@pytest.mark.parametrize("options", [[], ["--format", "name,progress"]])
+def test_workflow_status_json_progress_matches_total_presence(
+    client_config, progress, expected, options
+):
+    """Test that JSON includes progress when a total object exists, as in Go."""
+    response = {
+        "name": "mytest.1",
+        "created": "2026-12-23T00:00:00",
+        "status": "created",
+        "progress": progress,
+    }
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflow_status", return_value=response):
+        result = runner.invoke(
+            cli, ["status", "-t", "000000", "-w", "mytest.1", "--json", *options]
+        )
+
+    assert result.exit_code == 0, result.output
+    workflows = json.loads(result.output)
+    assert len(workflows) == 1
+    if expected is None:
+        assert "progress" not in workflows[0]
+    else:
+        assert workflows[0]["progress"] == expected
+
+
+@pytest.mark.parametrize("total, expected", [(0, None), (5, "2/5")])
+def test_workflow_status_table_keeps_progress_column_rule(
+    client_config, total, expected
+):
+    """Test that terminal status still shows progress only for a nonzero total."""
+    response = {
+        "name": "mytest.1",
+        "created": "2026-12-23T00:00:00",
+        "status": "created",
+        "progress": {
+            "total": {"total": total},
+            "finished": {"total": 2 if total else 0},
+        },
+    }
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflow_status", return_value=response):
+        result = runner.invoke(cli, ["status", "-t", "000000", "-w", "mytest.1"])
+
+    assert result.exit_code == 0, result.output
+    if expected is None:
+        assert "PROGRESS" not in result.output
+    else:
+        assert "PROGRESS" in result.output
+        assert expected in result.output
+
+
+@pytest.mark.parametrize("duration", [None, 0])
+@pytest.mark.parametrize("options", [[], ["--format", "duration"]])
+def test_workflow_status_json_duration_preserves_missing_and_zero(
+    client_config, duration, options
+):
+    """Test that JSON duration distinguishes an unstarted run from zero seconds."""
+    progress = {"total": {"total": 0}}
+    if duration == 0:
+        progress.update(
+            {
+                "run_started_at": "2026-12-23T00:00:00",
+                "run_finished_at": "2026-12-23T00:00:00",
+            }
+        )
+    response = {
+        "name": "mytest.1",
+        "created": "2026-12-23T00:00:00",
+        "status": "created" if duration is None else "finished",
+        "progress": progress,
+    }
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflow_status", return_value=response):
+        result = runner.invoke(
+            cli,
+            [
+                "status",
+                "-t",
+                "000000",
+                "-w",
+                "mytest.1",
+                "--json",
+                "--include-duration",
+                *options,
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    actual = json.loads(result.output)[0]["duration"]
+    assert actual == duration
+    assert type(actual) is type(duration)
+
+
+def test_workflow_status_json_missing_created_is_null(client_config):
+    """Test that a missing creation time is not converted to the text None."""
+    response = {
+        "name": "mytest.1",
+        "created": None,
+        "status": "created",
+        "progress": {"total": {"total": 0}},
+    }
+    runner = CliRunner(env=client_config("localhost"))
+    with patch("reana_client.api.client.get_workflow_status", return_value=response):
+        result = runner.invoke(
+            cli, ["status", "-t", "000000", "-w", "mytest.1", "--json"]
+        )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)[0]["created"] is None
 
 
 def test_get_workflow_logs(client_config):

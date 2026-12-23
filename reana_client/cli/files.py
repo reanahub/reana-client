@@ -139,18 +139,13 @@ def get_files(
             urls = []
             for file_ in response:
                 if not file_["name"].startswith(FILES_BLACKLIST):
-                    data.append(
-                        list(
-                            map(
-                                str,
-                                [
-                                    file_["name"],
-                                    file_["size"][human_readable_or_raw],
-                                    file_["last-modified"],
-                                ],
-                            )
-                        )
-                    )
+                    size_format = "raw" if json_format else human_readable_or_raw
+                    row = [
+                        file_["name"],
+                        file_["size"][size_format],
+                        file_["last-modified"],
+                    ]
+                    data.append(row if json_format else list(map(str, row)))
                     urls.append(
                         ctx.obj.reana_server_url
                         + file_path.format(

@@ -371,6 +371,56 @@ def test_format_data_filters_rows_and_columns():
     assert filtered == [{"status": "ok"}]
 
 
+@pytest.mark.parametrize(
+    "value, expected, matches",
+    [
+        (815, "815", True),
+        (0, "0", True),
+        (1.5, "1.5", True),
+        (["jane@example.org"], "jane@example.org", True),
+        (["a@example.org", "b@example.org"], "a@example.org, b@example.org", True),
+        (["a@example.org", "b@example.org"], "a@example.org", False),
+        (True, "true", True),
+        (False, "false", True),
+        (None, "None", False),
+        (None, "null", False),
+        ([], "", False),
+    ],
+)
+def test_format_data_matches_typed_values_without_changing_them(
+    value, expected, matches
+):
+    """Value filters use display text while selected cells keep their JSON types."""
+    headers = ["name", "value", "unused"]
+    data = tablib.Dataset(["result", value, "hidden"], headers=headers)
+    filters = [
+        {"column_name": "name", "column_value": None},
+        {"column_name": "value", "column_value": expected},
+    ]
+
+    filtered, columns = cli_utils.format_data(filters, headers, data)
+
+    assert columns == ["name", "value"]
+    assert filtered == ([{"name": "result", "value": value}] if matches else [])
+    if matches:
+        assert type(filtered[0]["value"]) is type(value)
+    assert data[0][1] == value
+
+
+@pytest.mark.parametrize("value", [0, False, None, []])
+def test_format_data_column_selection_keeps_empty_and_false_values(value):
+    """Selecting a column without a value must not filter its rows."""
+    headers = ["name", "value"]
+    data = tablib.Dataset(["result", value], headers=headers)
+
+    filtered, columns = cli_utils.format_data(
+        [{"column_name": "value", "column_value": None}], headers, data
+    )
+
+    assert columns == ["value"]
+    assert filtered == [{"value": value}]
+
+
 def test_display_formatted_output_json_no_format(monkeypatch):
     seen = {}
 

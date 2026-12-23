@@ -361,12 +361,16 @@ def workflows_list(  # noqa: C901
                     _key = (
                         "run_started_at" if header == "started" else "run_finished_at"
                     )
-                    value = workflow.get("progress", {}).get(_key) or "-"
+                    value = workflow.get("progress", {}).get(_key)
+                    if output_format != JSON:
+                        value = value or "-"
                 if header == "shared_by":
                     value = workflow.get("owner_email")
                 if header == "shared_with":
-                    value = ", ".join(workflow.get("shared_with", []))
-                if not value:
+                    value = workflow.get("shared_with", [])
+                    if output_format != JSON:
+                        value = ", ".join(value)
+                if value is None:
                     value = workflow.get(header)
                 row.append(value)
             data.append(row)
@@ -381,7 +385,9 @@ def workflows_list(  # noqa: C901
             if headers[type][column_id] == "run_number":
                 return list(map(int, x[column_id].split(".")))
             elif headers[type][column_id] in workspace_size_header:
-                return x[column_id]["raw"]
+                raw_size = (x[column_id] or {}).get("raw")
+                size_is_known = raw_size is not None and raw_size != -1
+                return size_is_known, raw_size if size_is_known else 0
             return x[column_id] is not None, x[column_id]
 
         data = sorted(
@@ -392,15 +398,20 @@ def workflows_list(  # noqa: C901
 
         for row in data:
             for i, value in enumerate(row):
-                # Substitute `None` with "-"
-                content = value or "-"
-                # Replace raw size with human-readable size if requested
-                if headers[type][i] in workspace_size_header:
-                    content = value.get(human_readable_or_raw)
+                # Keep JSON values intact; placeholders belong to the table.
+                content = value if output_format == JSON else value or "-"
+                # JSON sizes are always raw bytes, independent of display options.
+                if headers[type][i] in workspace_size_header and value is not None:
+                    size_format = (
+                        "raw" if output_format == JSON else human_readable_or_raw
+                    )
+                    content = value.get(size_format)
+                    if output_format == JSON and content == -1:
+                        content = None
                 row[i] = content
 
         workflow_ids = ["{0}.{1}".format(w[0], w[1]) for w in data]
-        if os.getenv("REANA_WORKON", "") in workflow_ids:
+        if output_format != JSON and os.getenv("REANA_WORKON", "") in workflow_ids:
             active_workflow_idx = workflow_ids.index(os.getenv("REANA_WORKON", ""))
             data[active_workflow_idx][headers[type].index("run_number")] += " *"
 
@@ -817,21 +828,18 @@ def workflow_status(  # noqa: C901
 
     def add_data_from_response(row, data, headers):
         name, run_number = get_workflow_name_and_run_number(row["name"])
-        total_jobs = row["progress"].get("total")
-        if total_jobs:
-            total_jobs = total_jobs.get("total")
-        else:
-            total_jobs = 0
-        finished_jobs = row["progress"].get("finished")
-        if finished_jobs:
-            finished_jobs = finished_jobs.get("total")
-        else:
-            finished_jobs = 0
+        progress = row["progress"]
+        total_info = progress.get("total")
+        total_jobs = (total_info or {}).get("total") or 0
+        finished_jobs = (progress.get("finished") or {}).get("total") or 0
 
-        parsed_response = list(
-            map(str, [name, run_number, row["created"], row["status"]])
+        values = [name, run_number, row["created"], row["status"]]
+        parsed_response = values if output_format == JSON else list(map(str, values))
+        # Match Go's JSON field presence while preserving the terminal columns.
+        include_progress = (
+            total_info is not None if output_format == JSON else bool(total_jobs)
         )
-        if row["progress"]["total"].get("total") or 0 > 0:
+        if include_progress:
             if "progress" not in headers:
                 headers += ["progress"]
                 parsed_response.append(render_progress(finished_jobs, total_jobs))
@@ -889,7 +897,8 @@ def workflow_status(  # noqa: C901
             )
         if verbose or include_duration:
             headers += ["duration"]
-            data[-1] += [get_workflow_duration(workflow_response) or "-"]
+            duration = get_workflow_duration(workflow_response)
+            data[-1] += [duration if output_format == JSON else duration or "-"]
 
         display_formatted_output(data, headers, _format, output_format)
 

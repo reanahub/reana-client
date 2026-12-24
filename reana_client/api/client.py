@@ -10,6 +10,7 @@
 import json
 import logging
 import os
+import pathlib
 import shutil
 import tempfile
 import traceback
@@ -1050,6 +1051,25 @@ def list_files(
         raise e
 
 
+def _get_workspace_path(path):
+    """Return the workspace path under which a local file is uploaded.
+
+    Files under the current directory keep their path relative to it. Files
+    elsewhere keep their absolute path without the leading slash.
+    """
+    cwd = os.getcwd()
+    absolute_path = os.path.abspath(path)
+    try:
+        is_under_cwd = os.path.commonpath([cwd, absolute_path]) == cwd
+    except ValueError:  # e.g. paths on different drives on Windows
+        is_under_cwd = False
+    if is_under_cwd:
+        workspace_path = os.path.relpath(absolute_path, cwd)
+    else:
+        workspace_path = absolute_path
+    return workspace_path.replace(os.sep, "/").lstrip("/")
+
+
 def upload_to_server(workflow, paths, access_token):
     """Upload file or directory to REANA server.
 
@@ -1079,7 +1099,7 @@ def upload_to_server(workflow, paths, access_token):
     # `paths` points to a single file or directory
     else:
         path = paths
-        if ".." in paths.split("/"):
+        if ".." in pathlib.Path(paths).parts:
             raise FileUploadError('Path cannot contain ".."')
 
         if not is_regular_path(path):
@@ -1105,15 +1125,7 @@ def upload_to_server(workflow, paths, access_token):
         else:
             with open(path, "rb") as f:
                 fname = os.path.basename(f.name)
-                # Calculate the path that will store the file
-                # in the workflow controller, by subtracting
-                # the workflow root path from the file path
-                save_path = path.replace(os.getcwd(), "")
-                # Remove prepending dirs named "." or as the upload type
-                while len(save_path.split("/")) > 1 and save_path.split("/")[0] == ".":
-                    save_path = "/".join(save_path.strip("/").split("/")[1:])
-                # Store and report the path relative to the workspace.
-                save_path = save_path.replace(os.sep, "/").lstrip("/")
+                save_path = _get_workspace_path(path)
                 logging.debug(
                     "'{}' is an absolute filepath.".format(os.path.basename(fname))
                 )

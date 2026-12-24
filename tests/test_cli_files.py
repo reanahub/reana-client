@@ -19,7 +19,7 @@ import requests
 from click.testing import CliRunner
 from mock import Mock, patch
 from reana_commons.testing import make_mock_api_client
-from reana_client.api.client import _raise_on_error_reply
+from reana_client.api.client import _raise_on_error_reply, upload_to_server
 from reana_client.cli import cli
 from reana_client.config import ERROR_MESSAGES
 from reana_client.version import __version__
@@ -322,6 +322,46 @@ def test_upload_file_reports_workspace_relative_path(client_config):
             assert result.exit_code == 0, result.output
             assert "File code/hello.py was successfully uploaded." in result.output
             assert upload.call_args[0][2] == "code/hello.py"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses POSIX file system paths")
+@pytest.mark.parametrize(
+    "cwd, path, expected",
+    [
+        ("work", "work/code/hello.py", "code/hello.py"),
+        ("work", "work/{tmp}/work/data.txt", "{tmp}/work/data.txt"),
+        ("work", "workshop/data.txt", "{tmp}/workshop/data.txt"),
+        ("/", "code/hello.py", "{tmp}/code/hello.py"),
+    ],
+)
+def test_upload_to_server_workspace_paths(tmp_path, monkeypatch, cwd, path, expected):
+    """Test upload paths that repeat or extend the current directory name."""
+    tmp = str(tmp_path).lstrip("/")
+    file_path = tmp_path / path.format(tmp=tmp)
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_text("content")
+    (tmp_path / "work").mkdir(exist_ok=True)
+    monkeypatch.chdir(cwd if cwd == "/" else tmp_path / cwd)
+
+    with patch("reana_client.api.client.upload_file") as upload:
+        uploaded = upload_to_server("test-workflow.1", str(file_path), "000000")
+
+    expected = expected.format(tmp=tmp)
+    assert uploaded == [expected]
+    assert upload.call_args[0][2] == expected
+
+
+def test_upload_to_server_relative_path(tmp_path, monkeypatch):
+    """Test upload of a relative path given directly to the API client."""
+    (tmp_path / "code").mkdir()
+    (tmp_path / "code" / "hello.py").write_text("content")
+    monkeypatch.chdir(tmp_path)
+
+    with patch("reana_client.api.client.upload_file") as upload:
+        uploaded = upload_to_server("test-workflow.1", "./code/./hello.py", "000000")
+
+    assert uploaded == ["code/hello.py"]
+    assert upload.call_args[0][2] == "code/hello.py"
 
 
 def test_upload_file_respect_gitignore(

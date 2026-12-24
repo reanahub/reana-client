@@ -16,6 +16,7 @@ from reana_client.cli.utils import (
     get_run_number_major_key,
     format_run_number_label,
     format_run_label_list,
+    SpecificationPath,
 )
 
 import json
@@ -684,3 +685,53 @@ def test_transport_error_message_tells_stalls_from_connection_timeouts(
     with pytest.raises(requests.RequestException) as error:
         requests.get(url + "/api/you", timeout=timeout)
     assert expected in cli_utils.transport_error_message(error.value)
+
+
+def test_specification_path_accepts_symlinked_directory(tmp_path):
+    """Only the specification file itself must not be a symbolic link."""
+    (tmp_path / "analysis").mkdir()
+    (tmp_path / "analysis" / "reana.yaml").write_text("version: 0.9.0\n")
+    (tmp_path / "link").symlink_to("analysis")
+
+    path = SpecificationPath().convert(
+        str(tmp_path / "link" / "reana.yaml"), None, None
+    )
+
+    assert path == str((tmp_path / "analysis" / "reana.yaml").resolve())
+
+
+def test_specification_path_resolves_parent_like_the_kernel(tmp_path):
+    """``link/..`` refers to the parent of the link target, as when opening."""
+    (tmp_path / "analysis" / "sub").mkdir(parents=True)
+    (tmp_path / "analysis" / "reana.yaml").write_text("version: 0.9.0\n")
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "link").symlink_to(tmp_path / "analysis" / "sub")
+
+    path = SpecificationPath().convert(
+        str(tmp_path / "work" / "link" / ".." / "reana.yaml"), None, None
+    )
+
+    assert path == str((tmp_path / "analysis" / "reana.yaml").resolve())
+
+
+@pytest.mark.parametrize(
+    "selected",
+    [
+        "reana.yaml",
+        b"reana.yaml",
+        "reana.yaml/",
+        "missing/../reana.yaml",
+        "specs",
+        "specs-link/",
+    ],
+)
+def test_specification_path_refuses_non_regular_files(tmp_path, monkeypatch, selected):
+    """Symbolic links, directories and unreadable paths are refused."""
+    (tmp_path / "reana-serial.yaml").write_text("version: 0.9.0\n")
+    (tmp_path / "reana.yaml").symlink_to("reana-serial.yaml")
+    (tmp_path / "specs").mkdir()
+    (tmp_path / "specs-link").symlink_to("specs")
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(click.BadParameter):
+        SpecificationPath().convert(selected, None, None)

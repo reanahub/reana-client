@@ -35,6 +35,7 @@ from reana_client.cli.utils import (
     parse_filter_parameters,
     requires_environments,
     retrieve_workflow_logs,
+    SpecificationPath,
     follow_workflow_logs,
     parse_workflow_run_number,
     get_run_number_major_key,
@@ -421,7 +422,7 @@ def workflows_list(  # noqa: C901
 @click.option(
     "-f",
     "--file",
-    type=click.Path(exists=True, resolve_path=True),
+    type=SpecificationPath(),
     default=get_reana_yaml_file_path,
     help="REANA specification file describing the workflow to "
     "execute. [default=reana.yaml]",
@@ -666,7 +667,7 @@ def workflow_start(
 @click.option(
     "-f",
     "--file",
-    type=click.Path(exists=True, resolve_path=True),
+    type=SpecificationPath(),
     help="REANA specification file with the replacement *specification* "
     "(input parameters, operational options, workflow type/definition "
     "metadata). Workflow source files (Snakefiles, CWL, rules) are reused "
@@ -1041,7 +1042,7 @@ def workflow_logs(
 @click.option(
     "-f",
     "--file",
-    type=click.Path(exists=True, resolve_path=True),
+    type=SpecificationPath(),
     default=get_reana_yaml_file_path,
     help="REANA specification file describing the workflow to "
     "execute. [default=reana.yaml]",
@@ -1213,7 +1214,7 @@ def workflow_stop(ctx, workflow, force_stop, access_token):  # noqa: D301
 @click.option(
     "-f",
     "--file",
-    type=click.Path(exists=True, resolve_path=True),
+    type=SpecificationPath(),
     default=get_reana_yaml_file_path,
     help="REANA specification file describing the workflow to "
     "execute. [default=reana.yaml]",

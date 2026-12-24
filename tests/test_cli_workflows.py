@@ -2216,3 +2216,36 @@ def test_share_remove_workflow_text_error_exits_nonzero(client_config):
             )
             assert result.exit_code == 1
             assert "nobody@example.org" in result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["create"],
+        ["validate"],
+        ["run"],
+        ["restart", "-w", "myanalysis.1"],
+    ],
+)
+def test_symlinked_specification_is_refused(tmp_path, monkeypatch, args):
+    """A symbolic link given as the REANA specification is refused."""
+    (tmp_path / "reana-serial.yaml").write_text("version: 0.9.0\n")
+    (tmp_path / "reana.yaml").symlink_to("reana-serial.yaml")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli, args + ["-f", "reana.yaml"])
+
+    assert result.exit_code == 2
+    assert "The selected REANA specification must be a regular file." in (result.output)
+
+
+def test_symlinked_default_specification_is_refused(tmp_path, monkeypatch):
+    """The default reana.yaml is refused when it is a symbolic link."""
+    (tmp_path / "reana-serial.yaml").write_text("version: 0.9.0\n")
+    (tmp_path / "reana.yaml").symlink_to("reana-serial.yaml")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli, ["validate"])
+
+    assert result.exit_code == 2
+    assert "The selected REANA specification must be a regular file." in (result.output)

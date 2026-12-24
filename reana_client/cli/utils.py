@@ -13,6 +13,7 @@ import logging
 import os
 import shlex
 import socket
+import stat
 import sys
 import time
 import re
@@ -46,6 +47,33 @@ from reana_client.config import (
 )
 from reana_client.printer import display_message
 from reana_client.utils import workflow_uuid_or_name
+
+
+class SpecificationPath(click.Path):
+    """Path to a REANA specification file, which must be a regular file.
+
+    Resolve symbolic links in parent directories while preserving the selected
+    specification file name, so that the client reads the specification from
+    the directory where the user selected it.
+    """
+
+    def __init__(self):
+        """Require an existing file; directories are not specifications."""
+        super().__init__(exists=True, dir_okay=False)
+
+    def convert(self, value, param, ctx):
+        """Return the absolute path of a regular specification file."""
+        path = super().convert(os.fsdecode(value), param, ctx)
+        try:
+            is_regular_file = stat.S_ISREG(os.lstat(path).st_mode)
+        except OSError:
+            is_regular_file = False
+        if not is_regular_file:
+            self.fail(
+                "The selected REANA specification must be a regular file.", param, ctx
+            )
+        directory = os.path.realpath(os.path.dirname(path) or os.curdir)
+        return os.path.join(directory, os.path.basename(path))
 
 
 def _access_token_option_decorator(func: Callable, required: bool) -> Callable:

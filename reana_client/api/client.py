@@ -1667,10 +1667,12 @@ def list_secrets(access_token):
         raise e
 
 
-def info(access_token):
+def info(access_token, raw=False):
     """List general information about the cluster.
 
     :param access_token: access token of the current user.
+    :param raw: return the information exactly as the server sent it. By
+        default, the keys that the server left out are present with ``None``.
 
     :return: a dictionary containing relevant values and configuration options about the cluster.
              Each key contains a dictionary with the ``title`` key, explaining the meaning of the
@@ -1683,7 +1685,7 @@ def info(access_token):
             _request_options=_auth_request_options(access_token),
         ).result()
         if http_response.status_code == 200:
-            return response
+            return http_response.json() if raw else response
         else:
             raise Exception(
                 "Expected status code 200 but replied with "

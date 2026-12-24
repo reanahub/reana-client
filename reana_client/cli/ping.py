@@ -296,7 +296,8 @@ def info(ctx, access_token: str, output_format: str):  # noqa: D301
     try:
         from reana_client.api.client import get_user_quota, info
 
-        response = info(access_token)
+        # JSON output shows the information exactly as the server sent it.
+        response = info(access_token, raw=output_format == JSON)
         try:
             response.update(build_cpu_quota_period_info(get_user_quota(access_token)))
         except (KeyError, ValueError) as e:

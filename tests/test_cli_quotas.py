@@ -10,6 +10,7 @@
 
 import json
 
+import pytest
 from click.testing import CliRunner
 from mock import patch
 
@@ -265,3 +266,35 @@ def test_info_json_includes_cpu_quota_period_details(client_config):
     assert response["cpu_quota_period_months"]["value"] == 3
     assert response["current_cpu_quota_period_start"]["value"] == "2026-06-04"
     assert response["current_cpu_quota_period_end"]["value"] == "2026-09-04"
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+def test_info_json_shows_server_reply(client_config, json_output):
+    """Test info JSON output keeps exactly the keys that the server sent."""
+    runner = CliRunner(env=client_config("localhost"))
+    server_reply = {
+        "dask_enabled": {"title": "Dask workflows allowed", "value": "False"},
+    }
+
+    def info(access_token, raw=False):
+        if raw:
+            return dict(server_reply)
+        return {**server_reply, "dask_autoscaler_enabled": None}
+
+    quota = _build_quota_response(quota_period_months=None, quota_period_start_at=None)
+    with patch("reana_client.api.client.info", side_effect=info), patch(
+        "reana_client.api.client.get_user_quota", return_value=quota
+    ):
+        args = ["info", "-t", "000000"] + (["--json"] if json_output else [])
+        result = runner.invoke(cli, args)
+
+    assert result.exit_code == 0, result.output
+    if json_output:
+        response = json.loads(result.output)
+        response.pop("cpu_quota_period_months")
+        assert response == server_reply
+    else:
+        assert (
+            result.output
+            == "Dask workflows allowed: False\nCPU quota period in months: 0\n"
+        )

@@ -121,3 +121,25 @@ def test_restart_with_replacement_returns_plain_dict(
     assert isinstance(response, dict)
     assert response.get("message") == "Workflow wf.2 queued."
     assert response.get("validation_warnings") == VALIDATION_WARNINGS
+
+
+@pytest.mark.parametrize("raw", [False, True])
+def test_info_returns_server_reply_when_raw(monkeypatch, raw):
+    """``info(raw=True)`` returns the reply without bravado's added keys."""
+    server_reply = {
+        "dask_enabled": {"title": "Dask workflows allowed", "value": "False"},
+        "newer_server_feature": {"title": "Feature of a newer server", "value": 1},
+    }
+    unmarshalled = {**server_reply, "dask_autoscaler_enabled": None}
+    http_response = SimpleNamespace(status_code=200, json=lambda: server_reply)
+    operation = Mock()
+    operation.return_value.result.return_value = (unmarshalled, http_response)
+    monkeypatch.setattr(
+        client,
+        "current_rs_api_client",
+        SimpleNamespace(api=SimpleNamespace(info=operation)),
+    )
+
+    response = client.info("token", raw=raw)
+
+    assert response == (server_reply if raw else unmarshalled)

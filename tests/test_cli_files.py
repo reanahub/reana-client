@@ -12,6 +12,8 @@ import hashlib
 import io
 import json
 import os
+import subprocess
+import sys
 import zipfile
 
 import pytest
@@ -362,6 +364,57 @@ def test_upload_to_server_relative_path(tmp_path, monkeypatch):
 
     assert uploaded == ["code/hello.py"]
     assert upload.call_args[0][2] == "code/hello.py"
+
+
+CLI_INTO_CLOSED_PIPE = """
+import sys
+from unittest.mock import patch
+from reana_client.cli import cli
+
+files = [
+    {
+        "name": "file%06d.txt" % i,
+        "size": {"raw": i, "human_readable": str(i)},
+        "last-modified": "2026-12-24T00:00:00",
+    }
+    for i in range(20000)
+]
+download = (b"x" * 1000000, "test.dat", False)
+with patch("reana_client.api.client.list_files", return_value=files), patch(
+    "reana_client.api.client.download_file", return_value=download
+):
+    cli(sys.argv[1:])
+"""
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["ls"],
+        ["ls", "--json"],
+        ["download", "-o", "-", "test.dat", "more.dat"],
+        ["--help"],
+    ],
+)
+def test_cli_exits_quietly_when_output_reader_goes_away(client_config, args):
+    """Test that ``reana-client ... | head`` ends quietly."""
+    if args[0] != "--help":
+        args += ["-t", "000000", "-w", "test-workflow.1"]
+    env = {**os.environ, **client_config("https://localhost")}
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", CLI_INTO_CLOSED_PIPE] + args,
+            stdout=write_end,
+            stderr=subprocess.PIPE,
+            env=env,
+            timeout=60,
+        )
+    finally:
+        os.close(write_end)
+    assert result.returncode == 141
+    assert result.stderr == b""
 
 
 def test_upload_file_respect_gitignore(

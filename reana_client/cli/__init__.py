@@ -10,6 +10,7 @@
 import logging
 import os
 import sys
+from functools import cached_property
 
 import click
 from reana_client.cli import (
@@ -23,6 +24,64 @@ from reana_client.cli import (
 )
 from reana_client.utils import get_api_url
 from urllib3 import disable_warnings
+
+#: Exit status when the reader of the output goes away, as for SIGPIPE.
+BROKEN_PIPE_EXIT_CODE = 141
+
+
+class BrokenPipeGuard:
+    """Wrap standard output to exit quietly when its reader goes away.
+
+    Commands report unexpected exceptions as failed operations, so a
+    ``BrokenPipeError`` from ``reana-client ls | head`` would otherwise look
+    like a server error. ``SystemExit`` passes through those handlers.
+    """
+
+    def __init__(self, stream):
+        """Wrap ``stream``."""
+        self._stream = stream
+
+    def __getattr__(self, name):
+        """Delegate everything else to the wrapped stream."""
+        return getattr(self._stream, name)
+
+    def _exit_quietly(self):
+        # Send the remaining output, such as the final flush, to /dev/null.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, self._stream.fileno())
+        except (OSError, ValueError):
+            pass
+        finally:
+            os.close(devnull)
+        sys.exit(BROKEN_PIPE_EXIT_CODE)
+
+    @cached_property
+    def buffer(self):
+        """Guard the binary buffer too, used for ``download -o -``."""
+        return BrokenPipeGuard(self._stream.buffer)
+
+    def write(self, data):
+        """Write ``data``, exiting quietly if the reader went away."""
+        try:
+            return self._stream.write(data)
+        except BrokenPipeError:
+            self._exit_quietly()
+
+    def writelines(self, lines):
+        """Write ``lines``, exiting quietly if the reader went away."""
+        try:
+            return self._stream.writelines(lines)
+        except BrokenPipeError:
+            self._exit_quietly()
+
+    def flush(self):
+        """Flush the stream, exiting quietly if the reader went away."""
+        try:
+            return self._stream.flush()
+        except BrokenPipeError:
+            self._exit_quietly()
+
 
 DEBUG_LOG_FORMAT = (
     "[%(asctime)s] p%(process)s "
@@ -62,6 +121,18 @@ class Config(object):
 
 class ReanaCLI(click.Group):
     """REANA command line interface."""
+
+    def main(self, *args, **kwargs):
+        """Run the command with standard output guarded against closed pipes."""
+        original_stdout = sys.stdout
+        if original_stdout is not None and not isinstance(
+            original_stdout, BrokenPipeGuard
+        ):
+            sys.stdout = BrokenPipeGuard(original_stdout)
+        try:
+            return super().main(*args, **kwargs)
+        finally:
+            sys.stdout = original_stdout
 
     cmd_groups = [
         quotas.quota_group,

@@ -256,7 +256,7 @@ def workflows_list(  # noqa: C901
     Examples:\n
     \t $ reana-client list --all\n
     \t $ reana-client list --sessions\n
-    \t $ reana-client list --verbose --bytes\n
+    \t $ reana-client list --verbose --human-readable\n
     \t $ reana-client list --shared\n
     \t $ reana-client list --shared-by bob@cern.ch\n
     \t $ reana-client list --shared-with anybody

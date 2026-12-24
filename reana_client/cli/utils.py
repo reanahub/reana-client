@@ -425,10 +425,9 @@ def format_data(parsed_filters, headers, tablib_data):
     filtered_data = list(tablib_data)
     for item in filtered_data:
         for filter_ in parsed_filters:
-            if (
-                filter_["column_value"] is not None
-                and filter_["column_value"] != item[filter_["column_name"]]
-            ):
+            # Compare as text, since the value given in --format is always text.
+            value = str(item[filter_["column_name"]])
+            if filter_["column_value"] is not None and filter_["column_value"] != value:
                 tablib_data.remove(item)
                 break
     return tablib_data, column_headers or []

@@ -302,6 +302,28 @@ def test_upload_file_with_test_files_from_spec(
             )
 
 
+def test_upload_file_reports_workspace_relative_path(client_config):
+    """Test upload reports and stores files relative to the workspace."""
+    env = client_config("https://localhost")
+    runner = CliRunner(env=env)
+
+    with patch(
+        "reana_client.api.client.upload_file",
+        return_value={"message": "File was successfully uploaded."},
+    ) as upload:
+        with runner.isolated_filesystem():
+            os.makedirs("code")
+            with open("code/hello.py", "w") as f:
+                f.write("print('hello')")
+            result = runner.invoke(
+                cli,
+                ["upload", "-t", "000000", "-w", "test-workflow.1", "code/hello.py"],
+            )
+            assert result.exit_code == 0, result.output
+            assert "File code/hello.py was successfully uploaded." in result.output
+            assert upload.call_args[0][2] == "code/hello.py"
+
+
 def test_upload_file_respect_gitignore(
     get_workflow_specification_with_directory, client_config
 ):

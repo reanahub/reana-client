@@ -1112,6 +1112,8 @@ def upload_to_server(workflow, paths, access_token):
                 # Remove prepending dirs named "." or as the upload type
                 while len(save_path.split("/")) > 1 and save_path.split("/")[0] == ".":
                     save_path = "/".join(save_path.strip("/").split("/")[1:])
+                # Store and report the path relative to the workspace.
+                save_path = save_path.replace(os.sep, "/").lstrip("/")
                 logging.debug(
                     "'{}' is an absolute filepath.".format(os.path.basename(fname))
                 )

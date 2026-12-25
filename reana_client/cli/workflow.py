@@ -50,7 +50,7 @@ from reana_client.config import (
     CLI_WORKFLOWS_LIST_MAX_RESULTS,
     JSON,
 )
-from reana_client.printer import display_message
+from reana_client.printer import display_json, display_message
 from reana_client.utils import (
     get_reana_yaml_file_path,
     get_workflow_duration,
@@ -1922,9 +1922,7 @@ def workflow_share_add(
             "shared_with": shared_users,
             "errors": share_errors,
         }
-        display_message(
-            json.dumps(result, indent=2),
-        )
+        display_json(result)
     else:
         if shared_users:
             display_message(
@@ -1994,9 +1992,7 @@ def share_workflow_remove(
             "unshared_with": unshared_users,
             "errors": unshare_errors,
         }
-        display_message(
-            json.dumps(result, indent=2),
-        )
+        display_json(result)
     else:
         if unshared_users:
             display_message(
@@ -2077,7 +2073,7 @@ def share_workflow_status(
         display_formatted_output(data, headers, format_, output_format)
     else:
         if output_format == JSON:
-            display_message(json.dumps([]))
+            display_json([])
         else:
             display_message(
                 f"Workflow {workflow} is not shared with anyone.", msg_type="info"

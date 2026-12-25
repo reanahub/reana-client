@@ -421,21 +421,20 @@ def test_format_data_column_selection_keeps_empty_and_false_values(value):
     assert filtered == [{"value": value}]
 
 
-def test_display_formatted_output_json_no_format(monkeypatch):
-    seen = {}
-
-    def fake_display_message(msg, *args, **kwargs):
-        seen["msg"] = msg
-
-    monkeypatch.setattr(cli_utils, "display_message", fake_display_message)
-
+@pytest.mark.parametrize("format_", [(), ("status", "name")])
+def test_display_formatted_output_json(capsys, format_):
+    """Test that JSON rows are indented and sorted, with or without --format."""
     cli_utils.display_formatted_output(
-        data=[["a", "ok"]],
-        headers=["name", "status"],
-        _format=(),
+        data=[["a", "ok", 0]],
+        headers=["name", "status", "size"],
+        _format=format_,
         output_format=cli_utils.JSON,
     )
-    assert '"headers"' in seen["msg"] or '"name"' in seen["msg"]
+
+    expected_row = {"name": "a", "size": 0, "status": "ok"}
+    if format_:
+        del expected_row["size"]
+    assert capsys.readouterr().out == json.dumps([expected_row], indent=2) + "\n"
 
 
 def test_display_formatted_output_table_with_format(monkeypatch):

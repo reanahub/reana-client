@@ -45,7 +45,7 @@ from reana_client.config import (
     selected_server,
     server_description,
 )
-from reana_client.printer import display_message
+from reana_client.printer import display_json, display_message
 from reana_client.utils import workflow_uuid_or_name
 
 
@@ -458,13 +458,13 @@ def display_formatted_output(
             parsed_format_filters, headers, tablib_data
         )
         if output_format == JSON:
-            display_message(json.dumps(tablib_data))
+            display_json(tablib_data)
         else:
             tablib_data = [list(item.values()) for item in tablib_data]
             click_table_printer(filtered_headers, filtered_headers, tablib_data)
     else:
         if output_format == JSON:
-            display_message(tablib_data.export(output_format))
+            display_json(tablib_data.dict)
         else:
             click_table_printer(headers, _format, data)
 
@@ -680,7 +680,7 @@ def retrieve_workflow_logs(
                 del workflow_logs["job_logs"][job_id]
 
     if json_format:
-        display_message(json.dumps(workflow_logs, indent=2))
+        display_json(workflow_logs)
         sys.exit(0)
     else:
         from reana_client.cli.utils import output_user_friendly_logs

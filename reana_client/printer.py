@@ -8,7 +8,9 @@
 
 """reana-client output print configuration."""
 
+import json
 import os
+import sys
 
 import click
 
@@ -64,3 +66,19 @@ def display_message(msg, msg_type=None, indented=False, err=None):
     else:
         line = f"  {msg}" if indented else str(msg)
     click.echo(line, err=err, color=color)
+
+
+def display_json(data):
+    """Display data as JSON on standard output.
+
+    Indent the JSON by two spaces, sort the keys alphabetically, and keep
+    characters such as ``&``, ``<`` and accented letters as they are. Write
+    UTF-8 whatever the encoding of standard output, as JSON requires.
+
+    :param data: Data to display, such as a list or a dictionary.
+    """
+    text = json.dumps(data, indent=2, sort_keys=True, ensure_ascii=False, default=str)
+    if getattr(sys.stdout, "buffer", None) is not None:
+        click.echo(text.encode("utf-8"))
+    else:
+        display_message(text)

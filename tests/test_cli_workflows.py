@@ -2341,10 +2341,15 @@ def test_share_add_workflow_json_success(client_config):
                 ],
             )
             assert result.exit_code == 0
-            parsed = json.loads(result.output)
-            assert parsed["workflow"] == "test-workflow.1"
-            assert parsed["shared_with"] == ["bob@example.org"]
-            assert parsed["errors"] == []
+            assert result.output == (
+                "{\n"
+                '  "errors": [],\n'
+                '  "shared_with": [\n'
+                '    "bob@example.org"\n'
+                "  ],\n"
+                '  "workflow": "test-workflow.1"\n'
+                "}\n"
+            )
 
 
 def test_share_add_workflow_json_all_fail(client_config):
@@ -2447,10 +2452,15 @@ def test_share_remove_workflow_json_success(client_config):
                 ],
             )
             assert result.exit_code == 0
-            parsed = json.loads(result.output)
-            assert parsed["workflow"] == "test-workflow.1"
-            assert parsed["unshared_with"] == ["bob@example.org"]
-            assert parsed["errors"] == []
+            assert result.output == (
+                "{\n"
+                '  "errors": [],\n'
+                '  "unshared_with": [\n'
+                '    "bob@example.org"\n'
+                "  ],\n"
+                '  "workflow": "test-workflow.1"\n'
+                "}\n"
+            )
 
 
 def test_share_remove_workflow_json_all_fail(client_config):

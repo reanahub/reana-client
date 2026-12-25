@@ -7,7 +7,6 @@
 # under the terms of the MIT License; see LICENSE file for more details.
 """REANA client configuration commands."""
 
-import json
 import logging
 import sys
 import traceback
@@ -31,7 +30,7 @@ from reana_client.config import (
     tls_disabled_warning,
     tls_status,
 )
-from reana_client.printer import display_message
+from reana_client.printer import display_json, display_message
 from reana_client.utils import build_cpu_quota_period_info
 from reana_client.version import __version__
 
@@ -305,7 +304,7 @@ def info(ctx, access_token: str, output_format: str):  # noqa: D301
                 "Could not enrich cluster info with quota period details: %s", str(e)
             )
         if output_format == JSON:
-            display_message(json.dumps(response))
+            display_json(response)
         else:
             for item in response.values():
                 if not item:

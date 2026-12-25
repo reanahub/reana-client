@@ -8,9 +8,13 @@
 
 """REANA client printer tests."""
 
+import os
+import subprocess
+import sys
+
 import pytest
 
-from reana_client.printer import display_message
+from reana_client.printer import display_json, display_message
 
 
 @pytest.mark.parametrize("indented", [False, True])
@@ -139,3 +143,59 @@ def test_no_color_reaches_direct_click_output_of_subcommands(monkeypatch):
         assert plain == "green\n"
     finally:
         cli.commands.pop("paint")
+
+
+def test_display_json_format(capsys):
+    """Test that JSON is indented, sorted and keeps characters as they are."""
+    display_json(
+        [{"status": "finished", "cmd": "mkdir x && cat <in >out", "name": "café"}]
+    )
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out == (
+        "[\n"
+        "  {\n"
+        '    "cmd": "mkdir x && cat <in >out",\n'
+        '    "name": "café",\n'
+        '    "status": "finished"\n'
+        "  }\n"
+        "]\n"
+    )
+
+
+def test_display_json_sorts_nested_keys(capsys):
+    """Test that keys are sorted at every level."""
+    display_json({"job_logs": {"b": {"z": 1, "a": None}, "a": {}}, "engine": ""})
+
+    assert capsys.readouterr().out == (
+        "{\n"
+        '  "engine": "",\n'
+        '  "job_logs": {\n'
+        '    "a": {},\n'
+        '    "b": {\n'
+        '      "a": null,\n'
+        '      "z": 1\n'
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "ascii", "latin-1", "cp1252"])
+def test_display_json_writes_utf8(encoding):
+    """Test that JSON is UTF-8 whatever the encoding of standard output."""
+    code = (
+        "from reana_client.printer import display_json; "
+        "display_json({'city': 'Genève', 'name': '東京'})"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": encoding},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.decode("utf-8") == (
+        '{\n  "city": "Genève",\n  "name": "東京"\n}\n'
+    )

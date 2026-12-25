@@ -275,7 +275,15 @@ def test_ping_preserves_http_status_errors(status, message, client_config):
     assert f"ERROR: {message}" in result.output
 
 
-def test_ping_ok(client_config):
+@pytest.mark.parametrize(
+    "full_name, user",
+    [
+        ("John Doe", "John Doe <johndoe@example.org>"),
+        (None, "<johndoe@example.org>"),
+        ("", "<johndoe@example.org>"),
+    ],
+)
+def test_ping_ok(client_config, full_name, user):
     """Test ping server is set and reachable."""
     reana_token = "000000"
     env = client_config("localhost")
@@ -283,7 +291,7 @@ def test_ping_ok(client_config):
     response = {
         "email": "johndoe@example.org",
         "reana_token": "000000",
-        "full_name": "John Doe",
+        "full_name": full_name,
         "username": "jdoe",
     }
     mock_http_response, mock_response = Mock(), Mock()
@@ -296,8 +304,8 @@ def test_ping_ok(client_config):
             make_mock_api_client("reana-server")(mock_response, mock_http_response),
         ):
             result = runner.invoke(cli, ["ping", "-t", reana_token])
-            message = "Authenticated as: John Doe <johndoe@example.org>"
-            assert message in result.output
+            assert f"Authenticated as: {user}\n" in result.output
+            assert "None" not in result.output
             message = "Connected"
             assert message in result.output
 

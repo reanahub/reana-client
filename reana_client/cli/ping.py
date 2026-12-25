@@ -209,17 +209,19 @@ def ping(ctx, access_token):  # noqa: D301
         response = rs_ping(access_token)
         error = response.get("error")
         msg_color = "red" if error else "green"
+        user = "<{}>".format(response.get("email"))
+        if response.get("full_name"):
+            user = "{} {}".format(response["full_name"], user)
         click.secho(
             "REANA server: {0}\n"
             "REANA server version: {1}\n"
             "REANA client version: {2}\n"
-            "Authenticated as: {3} <{4}>\n"
-            "Status: {5}".format(
+            "Authenticated as: {3}\n"
+            "Status: {4}".format(
                 get_api_url(),
                 response.get("reana_server_version", ""),
                 __version__,
-                response.get("full_name", ""),
-                response.get("email"),
+                user,
                 response.get("status"),
             ),
             fg=msg_color,

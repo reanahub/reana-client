@@ -1947,26 +1947,36 @@ def test_workflow_input_parameters(client_config):
 
 
 @pytest.mark.parametrize(
-    "interactive_session_type,reana_info,is_autoclosure_message_expected",
+    "interactive_session_type,reana_info,expected_autoclosure_days",
     [
         (
             session_type,
             {"maximum_interactive_session_inactivity_period": {"value": 30}},
-            True,
+            30,
         )
         for session_type in INTERACTIVE_SESSION_TYPES
     ]
     + [
         (
             INTERACTIVE_SESSION_TYPES[0],
-            {"maximum_interactive_session_inactivity_period": None},
-            False,
+            {"maximum_interactive_session_inactivity_period": {"value": 0}},
+            0,
         ),
-        (INTERACTIVE_SESSION_TYPES[0], dict(), False),
+        (
+            INTERACTIVE_SESSION_TYPES[0],
+            {"maximum_interactive_session_inactivity_period": {"value": None}},
+            None,
+        ),
+        (
+            INTERACTIVE_SESSION_TYPES[0],
+            {"maximum_interactive_session_inactivity_period": None},
+            None,
+        ),
+        (INTERACTIVE_SESSION_TYPES[0], dict(), None),
         pytest.param(
             "wrong-interactive-type",
             {"maximum_interactive_session_inactivity_period": {"value": 30}},
-            True,
+            30,
             marks=pytest.mark.xfail,
         ),
     ],
@@ -1974,7 +1984,7 @@ def test_workflow_input_parameters(client_config):
 def test_open_interactive_session(
     interactive_session_type,
     reana_info,
-    is_autoclosure_message_expected,
+    expected_autoclosure_days,
     client_config,
     streams_runner,
 ):
@@ -2003,7 +2013,7 @@ def test_open_interactive_session(
             expected_url_session = "{reana_server_url}/{workflow_id}".format(
                 reana_server_url=reana_server_url, workflow_id=workflow_id
             )
-            expected_auto_closure_message = "will be automatically closed after 30 days"
+            auto_closure_message = "will be automatically closed after"
             result = runner.invoke(
                 cli,
                 [
@@ -2019,10 +2029,13 @@ def test_open_interactive_session(
             assert "?token=notebook-secret" in result.stdout
             assert "It could take several minutes" in result.stderr
             assert "It could take several minutes" not in result.stdout
-            if is_autoclosure_message_expected:
-                assert expected_auto_closure_message in result.stderr
+            if expected_autoclosure_days is None:
+                assert auto_closure_message not in result.output
             else:
-                assert expected_auto_closure_message not in result.output
+                assert (
+                    f"{auto_closure_message} {expected_autoclosure_days} days"
+                    in result.stderr
+                )
 
 
 def test_open_interactive_session_reports_success_when_secret_fetch_fails(

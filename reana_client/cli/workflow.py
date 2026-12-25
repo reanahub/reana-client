@@ -1773,7 +1773,7 @@ def workflow_open_interactive_session(
                     or {}
                 )
                 max_inactivity_days = max_inactivity_days_entry.get("value")
-                if max_inactivity_days:
+                if max_inactivity_days is not None:
                     display_message(
                         f"Please note that it will be automatically closed after {max_inactivity_days} days of inactivity.",
                         err=True,

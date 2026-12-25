@@ -88,6 +88,15 @@ def _display_validation_warnings(response):
         display_message(message, msg_type="warning")
 
 
+def _known_workspace_size(size):
+    """Return the workspace size in bytes, or ``None`` when it is not known.
+
+    Older servers send ``-1`` for unknown sizes, newer ones ``null``.
+    """
+    raw_size = (size or {}).get("raw")
+    return None if raw_size is None or raw_size == -1 else raw_size
+
+
 @click.group(help="Workflow management commands")
 @click.pass_context
 def workflow_management_group(ctx):
@@ -385,9 +394,8 @@ def workflows_list(  # noqa: C901
             if headers[type][column_id] == "run_number":
                 return list(map(int, x[column_id].split(".")))
             elif headers[type][column_id] in workspace_size_header:
-                raw_size = (x[column_id] or {}).get("raw")
-                size_is_known = raw_size is not None and raw_size != -1
-                return size_is_known, raw_size if size_is_known else 0
+                raw_size = _known_workspace_size(x[column_id])
+                return raw_size is not None, raw_size or 0
             return x[column_id] is not None, x[column_id]
 
         data = sorted(
@@ -401,13 +409,16 @@ def workflows_list(  # noqa: C901
                 # Keep JSON values intact; placeholders belong to the table.
                 content = value if output_format == JSON else value or "-"
                 # JSON sizes are always raw bytes, independent of display options.
-                if headers[type][i] in workspace_size_header and value is not None:
-                    size_format = (
-                        "raw" if output_format == JSON else human_readable_or_raw
-                    )
-                    content = value.get(size_format)
-                    if output_format == JSON and content == -1:
-                        content = None
+                if headers[type][i] in workspace_size_header:
+                    raw_size = _known_workspace_size(value)
+                    if raw_size is None:
+                        content = None if output_format == JSON else "-"
+                    elif output_format == JSON:
+                        content = raw_size
+                    else:
+                        content = value.get(human_readable_or_raw)
+                        if content is None:
+                            content = "-"
                 row[i] = content
 
         workflow_ids = ["{0}.{1}".format(w[0], w[1]) for w in data]

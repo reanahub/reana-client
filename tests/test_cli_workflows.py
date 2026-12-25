@@ -625,28 +625,51 @@ def test_workflows_json_sorts_unknown_workspace_sizes_last(client_config, option
     assert type(workflows[2]["size"]) is int
 
 
-def test_workflows_table_keeps_unknown_size_sentinel(client_config):
-    """Test that the JSON sentinel conversion does not change terminal output."""
+@pytest.mark.parametrize("options", [[], ["--human-readable"]])
+def test_workflows_table_shows_unknown_sizes_as_dash(client_config, options):
+    """Test that unknown sizes show as a dash, and zero sizes as zero."""
     response = [
         {
-            "name": "mytest.1",
+            "name": name + ".1",
             "created": "2026-12-23T00:00:00",
             "status": "created",
             "progress": {},
-            "size": {"raw": -1, "human_readable": ""},
+            "size": size,
         }
+        for name, size in [
+            ("null", {"raw": None, "human_readable": None}),
+            ("sentinel", {"raw": -1, "human_readable": ""}),
+            ("empty", {"raw": 0, "human_readable": "0 Bytes"}),
+            ("large", {"raw": 2590, "human_readable": "2.53 KiB"}),
+            ("raw_only", {"raw": 7, "human_readable": None}),
+        ]
     ]
     runner = CliRunner(env=client_config("localhost"))
     with patch("reana_client.api.client.get_workflows", return_value=response):
         result = runner.invoke(
             cli,
-            ["list", "-t", "000000", "--include-workspace-size", "--format", "size"],
+            [
+                "list",
+                "-t",
+                "000000",
+                "--include-workspace-size",
+                "--format",
+                "size",
+                "--sort",
+                "size",
+                *options,
+            ],
         )
 
     assert result.exit_code == 0, result.output
+    human_readable = bool(options)
     assert [line.strip() for line in result.output.splitlines() if line.strip()] == [
         "SIZE",
-        "-1",
+        "2.53 KiB" if human_readable else "2590",
+        "-" if human_readable else "7",
+        "0 Bytes" if human_readable else "0",
+        "-",
+        "-",
     ]
 
 

@@ -7,8 +7,11 @@
 # under the terms of the MIT License; see LICENSE file for more details.
 """REANA client OIDC authentication tests."""
 
+import json
 import logging
 import os
+import subprocess
+import sys
 import time
 import warnings
 from datetime import datetime, timedelta, timezone
@@ -2415,3 +2418,247 @@ def test_tls_verify_strict_still_honours_a_custom_ca_bundle(
     client_config("https://reana.example.org", verify=False)
 
     assert config.tls_verify_strict() == str(ca_path)
+
+
+_REQUESTED_AUDIENCE_CASES = (
+    pytest.param({}, id="missing"),
+    pytest.param({"reana_requested_audience": None}, id="null"),
+    pytest.param({"reana_requested_audience": ""}, id="empty"),
+    pytest.param({"reana_requested_audience": "reana"}, id="configured"),
+)
+
+
+@pytest.mark.parametrize("audience_metadata", _REQUESTED_AUDIENCE_CASES)
+@pytest.mark.parametrize("legacy_query", (False, True))
+def test_authorization_url_uses_requested_audience(audience_metadata, legacy_query):
+    """Explicit audience replaces legacy values; unset preserves issuer hints."""
+    metadata = {**METADATA, **audience_metadata}
+    query = "?hint=first&hint=second&blank="
+    if legacy_query:
+        query += "&audience=legacy&audience=older"
+    metadata["authorization_endpoint"] += query
+
+    url = oidc._build_authorization_url(
+        metadata,
+        "openid",
+        oidc.generate_pkce_pair(),
+        "state",
+        "http://127.0.0.1:1234/callback",
+    )
+
+    parameters = parse_qs(urlparse(url).query, keep_blank_values=True)
+    expected_audience = (
+        ["reana"]
+        if audience_metadata.get("reana_requested_audience")
+        else (["legacy", "older"] if legacy_query else None)
+    )
+    assert parameters.get("audience") == expected_audience
+    assert parameters["hint"] == ["first", "second"]
+    assert parameters["blank"] == [""]
+
+
+@pytest.mark.parametrize("audience_metadata", _REQUESTED_AUDIENCE_CASES)
+@pytest.mark.parametrize("flow", ("code", "device"))
+def test_login_post_sends_requested_audience_in_form(
+    monkeypatch, audience_metadata, flow
+):
+    """Audience belongs in the form while existing endpoint queries survive."""
+    metadata = {**METADATA, **audience_metadata}
+    pkce = oidc.generate_pkce_pair()
+    field = "token_endpoint" if flow == "code" else "device_authorization_endpoint"
+    metadata[field] += "?audience=legacy&hint=first&hint=second&blank="
+    calls = []
+    monkeypatch.setattr(
+        oidc.requests,
+        "post",
+        lambda url, **kwargs: calls.append((url, kwargs)) or MockResponse({}),
+    )
+    if flow == "code":
+        oidc._exchange_authorization_code(
+            "https://reana.example.org",
+            metadata,
+            "code",
+            pkce,
+            "http://127.0.0.1:1234/callback",
+        )
+        expected = {
+            "grant_type": "authorization_code",
+            "code": "code",
+            "client_id": "reana-cli",
+            "code_verifier": pkce["code_verifier"],
+            "redirect_uri": "http://127.0.0.1:1234/callback",
+        }
+    else:
+        oidc._start_device_authorization("https://reana.example.org", metadata, pkce)
+        expected = {
+            "client_id": "reana-cli",
+            "scope": oidc.DEFAULT_SCOPES,
+            "code_challenge": pkce["code_challenge"],
+            "code_challenge_method": "S256",
+        }
+    if audience_metadata.get("reana_requested_audience"):
+        expected["audience"] = "reana"
+    assert len(calls) == 1
+    url, kwargs = calls[0]
+    assert url == metadata[field]
+    assert kwargs["data"] == expected
+    assert "params" not in kwargs
+    assert kwargs["allow_redirects"] is False
+    assert kwargs["verify"] is True
+
+
+@pytest.mark.parametrize("audience_metadata", _REQUESTED_AUDIENCE_CASES)
+def test_device_polling_keeps_requested_audience(monkeypatch, audience_metadata):
+    """Every poll carries the audience, including pending and slow-down retries."""
+    metadata = {**METADATA, **audience_metadata}
+    metadata["token_endpoint"] += "?audience=legacy&hint=first&hint=second&blank="
+    pkce = oidc.generate_pkce_pair()
+    monkeypatch.setattr(oidc, "discover", lambda server: metadata)
+    monkeypatch.setattr(oidc, "generate_pkce_pair", lambda: pkce)
+    monkeypatch.setattr(
+        oidc,
+        "_start_device_authorization",
+        lambda *args: {
+            "device_code": "device",
+            "expires_in": 600,
+            "interval": 1,
+            "verification_uri_complete": "https://issuer.example.org/verify?code=ABCD",
+        },
+    )
+    replies = iter(
+        (
+            MockResponse({"error": "authorization_pending"}, ok=False),
+            MockResponse({"error": "slow_down"}, ok=False),
+            MockResponse({"access_token": "access", "refresh_token": "refresh"}),
+        )
+    )
+    calls = []
+
+    def fake_post(url, **kwargs):
+        calls.append((url, kwargs))
+        return next(replies)
+
+    monkeypatch.setattr(oidc.requests, "post", fake_post)
+    oidc.login_with_device_flow(
+        "https://reana.example.org",
+        lambda response: None,
+        sleep=lambda seconds: None,
+    )
+
+    expected = {
+        "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+        "client_id": "reana-cli",
+        "device_code": "device",
+        "code_verifier": pkce["code_verifier"],
+    }
+    if audience_metadata.get("reana_requested_audience"):
+        expected["audience"] = "reana"
+    assert len(calls) == 3
+    for url, kwargs in calls:
+        assert url == metadata["token_endpoint"]
+        assert kwargs["data"] == expected
+        assert "params" not in kwargs
+
+
+@pytest.mark.parametrize("audience_metadata", _REQUESTED_AUDIENCE_CASES)
+def test_requested_audience_survives_refresh_in_fresh_process(
+    monkeypatch, audience_metadata
+):
+    """Refresh reloads login metadata from disk without contacting discovery."""
+    metadata = {**METADATA, **audience_metadata}
+    metadata["token_endpoint"] += "?audience=legacy&hint=first&hint=second&blank="
+    server = "https://reana.example.org"
+    oidc._store_token_response(
+        server,
+        metadata,
+        {"access_token": "access", "refresh_token": "refresh"},
+    )
+    script = """
+import json
+from types import SimpleNamespace
+from reana_client.auth import oidc
+calls = []
+def fake_post(url, **kwargs):
+    calls.append({"url": url, **kwargs})
+    return SimpleNamespace(ok=True, is_redirect=False, json=lambda: {
+        "access_token": "new-access", "refresh_token": "new-refresh"
+    })
+def no_discovery(*args):
+    raise AssertionError("refresh must use the saved audience")
+oidc.requests.post = fake_post
+oidc.discover = no_discovery
+entry = oidc.refresh_credentials("https://reana.example.org")
+print(json.dumps({"calls": calls, "entry": entry}))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=15,
+    )
+    refreshed = json.loads(result.stdout)
+    assert len(refreshed["calls"]) == 1
+    request = refreshed["calls"][0]
+    expected = {
+        "grant_type": "refresh_token",
+        "client_id": "reana-cli",
+        "refresh_token": "refresh",
+    }
+    if audience_metadata.get("reana_requested_audience"):
+        expected["audience"] = "reana"
+    assert request["url"] == metadata["token_endpoint"]
+    assert request["data"] == expected
+    assert "params" not in request
+    assert refreshed["entry"]["refresh_token"] == "new-refresh"
+    assert get_server_entry(server).get("requested_audience") == audience_metadata.get(
+        "reana_requested_audience"
+    )
+
+
+@pytest.mark.parametrize("audience_metadata", _REQUESTED_AUDIENCE_CASES)
+def test_new_login_replaces_saved_requested_audience(audience_metadata):
+    """A previous login's audience cannot leak into a newly configured login."""
+    server = "https://reana.example.org"
+    upsert_server_entry(server, {"requested_audience": "old-audience"})
+
+    oidc._store_token_response(
+        server,
+        {**METADATA, **audience_metadata},
+        {"access_token": "access", "refresh_token": "refresh"},
+    )
+
+    assert get_server_entry(server).get("requested_audience") == audience_metadata.get(
+        "reana_requested_audience"
+    )
+
+
+@pytest.mark.parametrize("value", (False, 0, ["reana"], {"audience": "reana"}))
+def test_discover_rejects_malformed_requested_audience(monkeypatch, value):
+    """A list or other wrong type must not become repeated form parameters."""
+    monkeypatch.setattr(
+        oidc.requests,
+        "get",
+        lambda *args, **kwargs: MockResponse(
+            {
+                **METADATA,
+                "reana_requested_audience": value,
+            }
+        ),
+    )
+    with pytest.raises(oidc.AuthenticationError, match="reana_requested_audience"):
+        oidc.discover("https://reana.example.org")
+
+
+def test_rejected_token_response_keeps_audience_with_rotated_refresh_token():
+    """Recovery credentials still need their matching audience on the next refresh."""
+    server = "https://reana.example.org"
+    with pytest.raises(oidc.AuthenticationError, match="expires_in"):
+        oidc._store_token_response(
+            server,
+            {**METADATA, "reana_requested_audience": "reana"},
+            {"access_token": "access", "refresh_token": "rotated", "expires_in": -1},
+        )
+    entry = get_server_entry(server)
+    assert entry["refresh_token"] == "rotated"
+    assert entry.get("requested_audience") == "reana"

@@ -130,9 +130,14 @@ def isolated_environment(monkeypatch, tmp_path):
         monkeypatch.delenv(name, raising=False)
 
 
-def test_bundled_issuer_login_refresh_and_logout(issuer, monkeypatch, client_config):
+@pytest.mark.parametrize("requested_audience", (None, "reana"))
+def test_bundled_issuer_login_refresh_and_logout(
+    issuer, monkeypatch, client_config, requested_audience
+):
     """Browser and device grants, refresh and revocation honour the bypass."""
     base, metadata, received = issuer
+    if requested_audience:
+        metadata["reana_requested_audience"] = requested_audience
     client_config(base, verify=False)
     query = {}
 
@@ -163,6 +168,14 @@ def test_bundled_issuer_login_refresh_and_logout(issuer, monkeypatch, client_con
     ]
     assert [path for path, _, _ in received].count("/keycloak/revoke") == 2
     assert {agent for _, _, agent in received} == {f"reana-client/{__version__}"}
+    expected_audience = [requested_audience] if requested_audience else None
+    assert query.get("audience") == expected_audience
+    assert entry.get("requested_audience") == requested_audience
+    for path, data, _ in received:
+        # Revocation is not an audience-requesting grant.
+        assert data.get("audience") == (
+            None if path.endswith("/revoke") else expected_audience
+        )
 
 
 @pytest.mark.parametrize("trusted", [False, True])

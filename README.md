@@ -35,6 +35,15 @@ $ pip install reana-client
 The detailed information on how to install and use REANA can be found in
 [docs.reana.io](https://docs.reana.io).
 
+### Login audiences
+
+For identity providers that require an explicit audience, REANA administrators
+can configure the server to advertise `reana_requested_audience` in its
+authentication discovery response. The client uses that value for browser and
+device login and saves it with the login settings for later token refreshes. No
+additional CLI option is needed. Servers that omit the field keep the existing
+login behaviour, including audience parameters in endpoint URLs.
+
 ### Bundling additional workflow source files
 
 The `create` and `validate` commands upload a scoped specification bundle for

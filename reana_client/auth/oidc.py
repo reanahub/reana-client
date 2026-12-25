@@ -142,6 +142,18 @@ def _validate_oidc_https_urls(metadata: Dict, required=()) -> None:
             )
 
 
+def _audience_parameters(requested_audience: Optional[str]) -> Dict[str, str]:
+    """Return the optional audience parameter advertised by REANA discovery."""
+    if requested_audience is None or requested_audience == "":
+        return {}
+    if not isinstance(requested_audience, str):
+        raise AuthenticationError(
+            "Authentication metadata field 'reana_requested_audience' "
+            "must be a string."
+        )
+    return {"audience": requested_audience}
+
+
 def utcnow() -> datetime:
     """Return timezone-aware current UTC time."""
     return datetime.now(timezone.utc)
@@ -430,6 +442,7 @@ def discover(server_url: str) -> Dict:
             + ", ".join(missing_fields)
         )
     _validate_oidc_https_urls(metadata, required=required_fields)
+    _audience_parameters(metadata.get("reana_requested_audience"))
     return metadata
 
 
@@ -452,6 +465,8 @@ def _store_token_response(
     valid access token).
     """
     _validate_oidc_https_urls(metadata, required=("issuer", "token_endpoint"))
+    requested_audience = metadata.get("reana_requested_audience")
+    _audience_parameters(requested_audience)
     refresh_token = token_response.get("refresh_token")
     if refresh_token is not None and not isinstance(refresh_token, str):
         raise AuthenticationError(
@@ -464,6 +479,8 @@ def _store_token_response(
         "authorization_endpoint": metadata.get("authorization_endpoint"),
         "device_authorization_endpoint": metadata.get("device_authorization_endpoint"),
         "revocation_endpoint": metadata.get("revocation_endpoint"),
+        # Overwrite on every login, including when the server stops advertising it.
+        "requested_audience": requested_audience,
         "refresh_token": refresh_token,
     }
     access_token = token_response.get("access_token")
@@ -556,6 +573,9 @@ def _build_authorization_url(
         "code_challenge": pkce["code_challenge"],
         "code_challenge_method": pkce["code_challenge_method"],
     }
+    oauth_parameters.update(
+        _audience_parameters(metadata.get("reana_requested_audience"))
+    )
     endpoint = urlparse(metadata["authorization_endpoint"])
     parameters = [
         (key, value)
@@ -717,6 +737,7 @@ def _exchange_authorization_code(
                 "code": code,
                 "redirect_uri": redirect_uri,
                 "code_verifier": pkce["code_verifier"],
+                **_audience_parameters(metadata.get("reana_requested_audience")),
             },
             timeout=30,
             allow_redirects=False,
@@ -804,6 +825,7 @@ def _start_device_authorization(server_url: str, metadata: Dict, pkce: Dict) -> 
                 "scope": DEFAULT_SCOPES,
                 "code_challenge": pkce["code_challenge"],
                 "code_challenge_method": pkce["code_challenge_method"],
+                **_audience_parameters(metadata.get("reana_requested_audience")),
             },
             timeout=30,
             allow_redirects=False,
@@ -860,6 +882,7 @@ def login_with_device_flow(
                     "device_code": device_code,
                     "client_id": metadata["reana_cli_client_id"],
                     "code_verifier": pkce["code_verifier"],
+                    **_audience_parameters(metadata.get("reana_requested_audience")),
                 },
                 timeout=max(0.1, min(30, remaining)),
                 allow_redirects=False,
@@ -986,6 +1009,7 @@ def refresh_credentials(server_url: str, server_entry: Optional[Dict] = None) ->
                     "grant_type": "refresh_token",
                     "client_id": server_entry["client_id"],
                     "refresh_token": refresh_token,
+                    **_audience_parameters(server_entry.get("requested_audience")),
                 },
                 timeout=30,
                 allow_redirects=False,
@@ -1030,6 +1054,7 @@ def refresh_credentials(server_url: str, server_entry: Optional[Dict] = None) ->
                 "device_authorization_endpoint"
             ),
             "revocation_endpoint": server_entry.get("revocation_endpoint"),
+            "reana_requested_audience": server_entry.get("requested_audience"),
         }
         if "refresh_token" not in payload:
             payload["refresh_token"] = refresh_token

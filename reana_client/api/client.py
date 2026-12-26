@@ -1111,14 +1111,13 @@ def upload_to_server(workflow, paths, access_token):
         if os.path.isdir(path):
             logging.debug("'{}' is a directory.".format(path))
             logging.info("Uploading contents of folder '{}' ...".format(path))
-            for root, dirs, files in os.walk(path, topdown=False):
-                uploaded_files = []
-                for next_path in files + dirs:
+            uploaded_files = []
+            for root, _, files in os.walk(path):
+                for next_path in files:
                     next_uploaded_files = upload_to_server(
                         workflow, os.path.join(root, next_path), access_token
                     )
-                    if next_uploaded_files:
-                        uploaded_files.extend(next_uploaded_files)
+                    uploaded_files.extend(next_uploaded_files)
             return uploaded_files
 
         # Check if input is an absolute path and upload file.

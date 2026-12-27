@@ -325,6 +325,23 @@ def test_parse_format_parameters_supports_quotes_and_commas():
     assert {"column_name": "size", "column_value": None} in parsed
 
 
+def test_format_preserves_equals_in_filename():
+    """Select the exact filename even when a prefix is also present."""
+    headers = ["name"]
+    data = tablib.Dataset(["results/seed"], ["results/seed=42.csv"], headers=headers)
+    parsed = cli_utils.parse_format_parameters(("name=results/seed=42.csv",))
+    filtered, _ = cli_utils.format_data(parsed, headers, data)
+    assert filtered == [{"name": "results/seed=42.csv"}]
+
+
+def test_filter_preserves_equals_in_search_values():
+    """Send complete filenames to the server for repeated name filters."""
+    _, search = cli_utils.parse_filter_parameters(
+        ("name=seed=1.csv", "name=seed=2.csv"), filter_names=["name"]
+    )
+    assert json.loads(search) == {"name": ["seed=1.csv", "seed=2.csv"]}
+
+
 def test_parse_filter_parameters_status_and_search_json():
     valid_status = "finished" if "finished" in RUN_STATUSES else RUN_STATUSES[0]
     status_filters, search_filters = cli_utils.parse_filter_parameters(

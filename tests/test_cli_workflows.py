@@ -2766,12 +2766,13 @@ def test_workflow_diff_shows_sections_in_fixed_order(client_config):
                 "workflow": ["-{'type': 'serial'}", "+{'type': 'yadage'}"],
                 "outputs": [],
                 "zeta": ["-1", "+2"],
-                "inputs": ["@@ -1 +1 @@\n", "-100000", "+200000"],
+                "inputs": ["@@ -1 +1 @@", "-100000", "+200000"],
             },
             "workspace_listing": "Only in wf.1: code\n",
         },
     )
     assert result.exit_code == 1, result.output
+    assert "==> Differences in workflow inputs\n@@ -1 +1 @@\n-100000\n" in result.output
     headings = [line for line in result.output.splitlines() if line.startswith("==>")]
     assert headings == [
         "==> Differences in workflow inputs",
@@ -2783,18 +2784,47 @@ def test_workflow_diff_shows_sections_in_fixed_order(client_config):
     assert "Only in wf.1: code" in result.output
 
 
-def test_workflow_diff_without_differences(client_config):
-    """Empty sections and an empty listing show no differences."""
+@pytest.mark.parametrize(
+    "specification",
+    [{"inputs": [], "workflow": []}, {}],
+    ids=["empty sections", "no sections"],
+)
+def test_workflow_diff_without_differences(client_config, specification):
+    """Identical runs say what was compared, and exit with 0."""
     result = _run_diff(
         client_config,
         {
-            "reana_specification": {"inputs": [], "workflow": []},
+            "reana_specification": specification,
             "workspace_listing": "",
+            "workspace_warnings": [],
         },
     )
     assert result.exit_code == 0, result.output
-    assert result.output == "No differences in REANA specifications.\n"
-    assert "Differences in workflow" not in result.output
+    assert result.output == (
+        "Workflow runs wf.1 and wf.2 have identical specifications and workspaces.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "workspace_listing, warnings",
+    [("", ["Cannot compare wf.1/a and wf.2/a: Permission denied."]), (None, [])],
+    ids=["incomplete", "not compared"],
+)
+def test_workflow_diff_without_summary_for_incomplete_comparisons(
+    client_config, streams_runner, workspace_listing, warnings
+):
+    """An incomplete comparison only says that the specifications are equal."""
+    result = _run_diff(
+        client_config,
+        {
+            "reana_specification": {"inputs": []},
+            "workspace_listing": workspace_listing,
+            "workspace_warnings": warnings,
+        },
+        streams_runner,
+    )
+    assert result.exit_code == 2, result.output
+    assert result.stdout == "No differences in REANA specifications.\n"
 
 
 def test_workflow_diff_shows_empty_lines(client_config):

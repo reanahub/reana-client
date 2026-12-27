@@ -1577,6 +1577,39 @@ def workflow_delete(  # noqa: C901
             sys.exit(1)
 
 
+def _print_color_diff(lines):
+    """Print the lines of differences, coloured by their prefix."""
+    for line in lines:
+        line_color = None
+        if line.startswith("@"):
+            line_color = "cyan"
+        elif line.startswith("-"):
+            line_color = "red"
+        elif line.startswith("+"):
+            line_color = "green"
+        if line_color:
+            click.secho(line, fg=line_color)
+        else:
+            click.echo(line)
+
+
+def _display_specification_diff(sections):
+    """Show the specification sections with differences.
+
+    The sections come alphabetically, with the workflow section last, under the
+    name of specification.
+    """
+    for section in sorted(sections, key=lambda s: (s == "workflow", s)):
+        display_message(
+            "Differences in workflow {}".format(
+                "specification" if section == "workflow" else section
+            ),
+            msg_type="info",
+            err=False,
+        )
+        _print_color_diff(sections[section])
+
+
 def _get_workspace_warnings(response):
     """Return why the workspace comparison of a ``diff`` reply is incomplete."""
     warnings = response.get("workspace_warnings") or []
@@ -1596,8 +1629,7 @@ def _get_workspace_warnings(response):
     "-q",
     "--brief",
     is_flag=True,
-    help="If not set, differences in the contents of the files in the two "
-    "workspaces are shown.",
+    help="Show only which workspace files differ, without their line differences.",
 )
 @click.option(
     "-u",
@@ -1616,9 +1648,10 @@ def workflow_diff(
 ):  # noqa: D301
     """Show diff between two workflows.
 
-    The ``diff`` command allows to compare two workflows, the workflow_a and
-    workflow_b, which must be provided as arguments. The output will show the
-    difference in workflow run parameters, the generated files, the logs, etc.
+    The ``diff`` command compares two workflow runs, workflow_a and workflow_b,
+    given as arguments. The output shows the differences in their REANA
+    specifications, including the input parameters given when starting them,
+    and in the files of their workspaces.
 
     As ``diff`` does, the command exits with 0 when the workflows do not differ,
     with 1 when they differ, and with 2 on errors. It also exits with 2 when the
@@ -1633,56 +1666,32 @@ def workflow_diff(
 
     log_command_params(ctx)
 
-    def print_color_diff(lines):
-        for line in lines:
-            line_color = None
-            if line.startswith("@"):
-                line_color = "cyan"
-            elif line.startswith("-"):
-                line_color = "red"
-            elif line.startswith("+"):
-                line_color = "green"
-            if line_color:
-                click.secho(line, fg=line_color)
-            else:
-                click.echo(line)
-
     differ = False
     workspace_warnings = []
     try:
         response = diff_workflows(
             workflow_a, workflow_b, brief, access_token, str(context_lines)
         )
-        specification_diff = response.get("reana_specification")
-        if specification_diff:
-            nonempty_sections = {k: v for k, v in specification_diff.items() if v}
-            differ = bool(nonempty_sections)
-            if not nonempty_sections:
-                display_message("No differences in REANA specifications.")
-            # Show the sections alphabetically, with the workflow section last,
-            # under the name of specification.
-            for section in sorted(
-                nonempty_sections, key=lambda s: (s == "workflow", s)
-            ):
-                display_message(
-                    "Differences in workflow {}".format(
-                        "specification" if section == "workflow" else section
-                    ),
-                    msg_type="info",
-                    err=False,
-                )
-                print_color_diff(nonempty_sections[section])
+        specification_diff = response.get("reana_specification") or {}
+        nonempty_sections = {k: v for k, v in specification_diff.items() if v}
         workspace_diff = response.get("workspace_listing")
+        workspace_warnings = _get_workspace_warnings(response)
+        differ = bool(nonempty_sections or workspace_diff)
+        if not differ and not workspace_warnings:
+            display_message(
+                f"Workflow runs {workflow_a} and {workflow_b} have identical "
+                "specifications and workspaces."
+            )
+        elif specification_diff and not nonempty_sections:
+            display_message("No differences in REANA specifications.")
+        _display_specification_diff(nonempty_sections)
         if workspace_diff:
-            differ = True
             if specification_diff:
                 display_message("")  # Separate the workspace section
-            workspace_diff = workspace_diff.splitlines()
             display_message(
                 "Differences in workflow workspace", msg_type="info", err=False
             )
-            print_color_diff(workspace_diff)
-        workspace_warnings = _get_workspace_warnings(response)
+            _print_color_diff(workspace_diff.splitlines())
         for warning in workspace_warnings:
             display_message(warning, msg_type="warning")
 

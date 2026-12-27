@@ -516,29 +516,47 @@ def test_not_required_if_requires_one_option():
     assert runner.invoke(cmd, ["--bar", "y"]).exit_code == 0
 
 
+def _job(**fields):
+    """Return a job of the logs reply, with null details by default."""
+    job = {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "job_name": None,
+        "status": "finished",
+        "compute_backend": None,
+        "backend_job_id": None,
+        "docker_img": None,
+        "cmd": None,
+        "logs": None,
+        "started_at": None,
+        "finished_at": None,
+    }
+    job.update(fields)
+    return job
+
+
 def test_output_user_friendly_logs_basic_output(capsys):
     workflow_logs = {
         "workflow_logs": "ENGINE LOG\n",
-        "engine_specific": "INTERNAL LOG\n",
-        "job_logs": {
-            "1": {
-                "job_name": "step1",
-                "logs": "JOB LOG\n",
-                "status": "finished",
-                "workflow_uuid": "uuid",
-                "compute_backend": "k8s",
-                "backend_job_id": "backend-1",
-                "docker_img": "img",
-                "cmd": "echo hi",
-                "started_at": "t0",
-                "finished_at": "t1",
-            }
-        },
+        "engine_specific": {"dag": {"nodes": ["fitdata", "réco"]}},
+        "job_logs": [
+            _job(
+                job_name="step1",
+                logs="JOB LOG\n",
+                compute_backend="k8s",
+                backend_job_id="backend-1",
+                docker_img="img",
+                cmd="echo hi",
+                started_at="t0",
+                finished_at="t1",
+            )
+        ],
+        "service_logs": {},
     }
-    cli_utils.output_user_friendly_logs(workflow_logs, steps=None)
+    cli_utils.output_user_friendly_logs(workflow_logs, steps=None, workflow_id="uuid")
     out = capsys.readouterr().out
     assert "Workflow engine logs" in out
     assert "Engine internal logs" in out
+    assert '{\n  "dag": {\n    "nodes": [\n      "fitdata",\n      "réco"\n' in out
     assert "Job logs" in out
     assert "Step: step1" in out
 
@@ -546,30 +564,40 @@ def test_output_user_friendly_logs_basic_output(capsys):
 def _logs_with_failed_step():
     return {
         "workflow_logs": "ENGINE LOG",
-        "job_logs": {
-            "1": {
-                "workflow_uuid": "uuid",
-                "job_name": "fitdata",
-                "compute_backend": "Kubernetes",
-                "backend_job_id": "reana-run-job-1",
-                "docker_img": "img",
-                "cmd": "echo hi",
-                "status": "failed",
-                "logs": "JOB LOG",
-                "started_at": "t0",
-                "finished_at": "t1",
-            }
-        },
+        "job_logs": [
+            _job(
+                job_name="fitdata",
+                compute_backend="Kubernetes",
+                backend_job_id="reana-run-job-1",
+                docker_img="img",
+                cmd="echo hi",
+                status="failed",
+                logs="JOB LOG",
+                started_at="t0",
+                finished_at="t1",
+                added_by_a_newer_server="ignored",
+            )
+        ],
         "service_logs": {
-            "dask-service": [{"component": "scheduler", "content": "SCHED LOG"}]
+            "dask-service": [
+                {
+                    "component": "scheduler",
+                    "pod": None,
+                    "pod_uid": None,
+                    "content": "SCHED LOG",
+                }
+            ]
         },
+        "engine_specific": None,
     }
 
 
 def test_output_user_friendly_logs_keeps_grep_lines(capsys, monkeypatch):
     """``grep '^==>'`` lists the headings and the job details."""
     monkeypatch.setenv("NO_COLOR", "1")
-    cli_utils.output_user_friendly_logs(_logs_with_failed_step(), steps=None)
+    cli_utils.output_user_friendly_logs(
+        _logs_with_failed_step(), steps=None, workflow_id="uuid"
+    )
     out = capsys.readouterr().out
     assert [line for line in out.splitlines() if line.startswith("==>")] == [
         "==> Workflow engine logs",
@@ -611,8 +639,9 @@ def test_output_user_friendly_logs_styles_headings_and_details(monkeypatch):
 def test_output_user_friendly_logs_empty_service_logs(capsys):
     workflow_logs = {
         "workflow_logs": "ENGINE LOG\n",
-        "job_logs": {},
+        "job_logs": [],
         "service_logs": {"dask-service-123": []},
+        "engine_specific": None,
     }
 
     cli_utils.output_user_friendly_logs(workflow_logs, steps=None)
@@ -627,8 +656,13 @@ def test_output_user_friendly_logs_keeps_empty_logs_notes_on_stdout(capsys):
     """Notes about empty logs belong to the report, next to their headings."""
     workflow_logs = {
         "workflow_logs": "ENGINE LOG\n",
-        "job_logs": {"1": {"job_name": "step1", "logs": "", "status": "finished"}},
-        "service_logs": {"dask-service-123": [{"component": "scheduler"}]},
+        "job_logs": [_job(job_name="step1", logs="")],
+        "service_logs": {
+            "dask-service-123": [
+                {"component": "scheduler", "pod": None, "pod_uid": None, "content": ""}
+            ]
+        },
+        "engine_specific": None,
     }
 
     cli_utils.output_user_friendly_logs(workflow_logs, steps=None)
@@ -639,28 +673,66 @@ def test_output_user_friendly_logs_keeps_empty_logs_notes_on_stdout(capsys):
     assert err == ""
 
 
-def test_retrieve_workflow_logs_calls_output_user_friendly_logs(monkeypatch):
-    payload = {
-        "workflow_logs": "W",
-        "engine_specific": "",
-        "job_logs": {
-            "1": {
-                "job_name": "s1",
-                "logs": "L1",
-                "status": "finished",
-                "compute_backend": "k8s",
-            },
-            "2": {
-                "job_name": "s2",
-                "logs": "L2",
-                "status": "finished",
-                "compute_backend": "htcondor",
-            },
+def test_output_user_friendly_logs_with_null_values(capsys, monkeypatch):
+    """Show the job UUID for an unnamed step and skip missing details."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    workflow_logs = {
+        "workflow_logs": None,
+        "job_logs": [_job()],
+        "service_logs": {
+            "dask-service-123": [
+                {"component": None, "pod": None, "pod_uid": None, "content": "LOG"}
+            ]
+        },
+        "engine_specific": None,
+    }
+
+    cli_utils.output_user_friendly_logs(workflow_logs, steps=None)
+
+    out = capsys.readouterr().out
+    assert [line for line in out.splitlines() if line.startswith("==>")] == [
+        "==> Service logs",
+        "==> Service: dask-service-123",
+        "==> Component: unknown",
+        "==> Logs:",
+        "==> Job logs",
+        "==> Step: 00000000-0000-4000-8000-000000000001",
+        "==> Status: finished",
+        "==> Step 00000000-0000-4000-8000-000000000001 emitted no logs.",
+    ]
+    assert "None" not in out
+
+
+def _logs_reply(job_logs):
+    return {
+        "workflow_id": "uuid",
+        "workflow_name": "wf.1",
+        "user": "00000000-0000-0000-0000-000000000000",
+        "live_logs_enabled": False,
+        "page": 1,
+        "size": None,
+        "total": len(job_logs),
+        "has_next": False,
+        "has_prev": False,
+        "added_by_a_newer_server": 12345678901234567890,
+        "logs": {
+            "workflow_logs": "W",
+            "job_logs": job_logs,
+            "service_logs": {},
+            "engine_specific": None,
         },
     }
+
+
+def test_retrieve_workflow_logs_calls_output_user_friendly_logs(monkeypatch):
+    reply = _logs_reply(
+        [
+            _job(id="1", job_name="s1", logs="L1", compute_backend="k8s"),
+            _job(id="2", job_name="s2", logs="L2", compute_backend="htcondor"),
+        ]
+    )
     monkeypatch.setattr(
-        "reana_client.api.client.get_workflow_logs",
-        lambda *a, **k: {"logs": json.dumps(payload)},
+        "reana_client.api.client.get_workflow_logs", lambda *a, **k: reply
     )
     out = Mock()
     monkeypatch.setattr(cli_utils, "output_user_friendly_logs", out)
@@ -677,29 +749,39 @@ def test_retrieve_workflow_logs_calls_output_user_friendly_logs(monkeypatch):
         size=None,
     )
     assert out.called
-    filtered_payload = out.call_args[0][0]
-    assert list(filtered_payload["job_logs"].keys()) == ["1"]
+    filtered_logs = out.call_args[0][0]
+    assert [job["id"] for job in filtered_logs["job_logs"]] == ["1"]
+    assert out.call_args[1]["workflow_id"] == "uuid"
 
 
-def test_retrieve_workflow_logs_json_format_exits(monkeypatch):
-    payload = {"workflow_logs": "W", "engine_specific": "", "job_logs": {}}
-    monkeypatch.setattr(
-        "reana_client.api.client.get_workflow_logs",
-        lambda *a, **k: {"logs": json.dumps(payload)},
+def test_retrieve_workflow_logs_json_format_prints_the_whole_reply(monkeypatch, capsys):
+    """Print every field of the reply, with the client-side filters applied."""
+    reply = _logs_reply(
+        [
+            _job(id="1", job_name="s1", status="failed"),
+            _job(id="2", job_name="s2", status="finished"),
+        ]
     )
-    monkeypatch.setattr(cli_utils, "display_message", lambda *a, **k: None)
+    monkeypatch.setattr(
+        "reana_client.api.client.get_workflow_logs", lambda *a, **k: reply
+    )
 
     with pytest.raises(SystemExit) as e:
         cli_utils.retrieve_workflow_logs(
             workflow="wf",
             access_token="tok",
             json_format=True,
-            filters=False,
+            filters=True,
             steps=None,
-            chosen_filters={},
-            available_filters={},
+            chosen_filters={"status": "finished"},
+            available_filters={"status": "status"},
         )
     assert e.value.code == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["workflow_id"] == "uuid"
+    assert printed["total"] == 2
+    assert printed["added_by_a_newer_server"] == 12345678901234567890
+    assert [job["id"] for job in printed["logs"]["job_logs"]] == ["2"]
 
 
 def test_follow_workflow_logs_exits_when_finished(monkeypatch):
@@ -712,12 +794,11 @@ def test_follow_workflow_logs_exits_when_finished(monkeypatch):
     monkeypatch.setattr(cli_utils, "display_message", fake_display_message)
     monkeypatch.setattr(cli_utils.time, "sleep", lambda *a, **k: None)
 
+    reply = _logs_reply([])
+    reply["live_logs_enabled"] = True
+    reply["logs"]["workflow_logs"] = "line1\nline2\n"
     monkeypatch.setattr(
-        "reana_client.api.client.get_workflow_logs",
-        lambda *a, **k: {
-            "live_logs_enabled": True,
-            "logs": json.dumps({"workflow_logs": "line1\nline2\n", "job_logs": {}}),
-        },
+        "reana_client.api.client.get_workflow_logs", lambda *a, **k: reply
     )
     monkeypatch.setattr(
         "reana_client.api.client.get_workflow_status",
@@ -737,6 +818,62 @@ def test_follow_workflow_logs_exits_when_finished(monkeypatch):
     assert any(m[1] == "info" and "has completed" in m[0] for m in msgs)
 
 
+def test_follow_workflow_logs_without_engine_logs(monkeypatch):
+    """Treat engine logs that were never recorded as empty."""
+    msgs = []
+    monkeypatch.setattr(
+        cli_utils, "display_message", lambda msg, t=None: msgs.append((msg, t))
+    )
+    reply = _logs_reply([])
+    reply["live_logs_enabled"] = True
+    reply["logs"]["workflow_logs"] = None
+    monkeypatch.setattr(
+        "reana_client.api.client.get_workflow_logs", lambda *a, **k: reply
+    )
+    monkeypatch.setattr(
+        "reana_client.api.client.get_workflow_status",
+        lambda *a, **k: {"status": "finished"},
+    )
+
+    cli_utils.follow_workflow_logs(
+        "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=[]
+    )
+    assert [t for _, t in msgs] == ["info"]
+
+
+def test_follow_workflow_logs_of_the_step(monkeypatch):
+    """Follow the latest job of the step when the reply carries other steps."""
+    msgs = []
+    monkeypatch.setattr(
+        cli_utils, "display_message", lambda msg, t=None: msgs.append((msg, t))
+    )
+    reply = _logs_reply(
+        [
+            _job(id="1", job_name="fit", status="finished", logs="fit 1\n"),
+            _job(id="2", job_name="fit", status="finished", logs="fit 2\n"),
+            _job(id="3", job_name="report", status="running", logs="report\n"),
+        ]
+    )
+    reply["live_logs_enabled"] = True
+    monkeypatch.setattr(
+        "reana_client.api.client.get_workflow_logs", lambda *a, **k: reply
+    )
+    monkeypatch.setattr(
+        cli_utils.time, "sleep", Mock(side_effect=AssertionError("kept following"))
+    )
+
+    cli_utils.follow_workflow_logs(
+        "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=["fit"]
+    )
+    assert [m for m, _ in msgs][0] == "fit 2"
+    assert [t for _, t in msgs] == [None, "info"]
+
+    with pytest.raises(Exception, match="Step data not found: missing"):
+        cli_utils.follow_workflow_logs(
+            "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=["missing"]
+        )
+
+
 def test_follow_workflow_logs_live_logs_disabled(monkeypatch):
     msgs = []
 
@@ -745,7 +882,7 @@ def test_follow_workflow_logs_live_logs_disabled(monkeypatch):
     )
     monkeypatch.setattr(
         "reana_client.api.client.get_workflow_logs",
-        lambda *a, **k: {"live_logs_enabled": False, "logs": json.dumps({})},
+        lambda *a, **k: _logs_reply([]),
     )
     # should return early
     cli_utils.follow_workflow_logs(

@@ -298,7 +298,7 @@ def cwl_runner(ctx, quiet, outdir, basedir, processfile, jobfile, access_token):
             sleep(1)
             logging.error("Polling workflow logs")
             response = get_workflow_logs(workflow_id, access_token)
-            logs = response["logs"]
+            logs = response["logs"]["workflow_logs"] or ""
             if logs != first_logs:
                 logging.error(logs[len(first_logs) :])
                 first_logs = logs
@@ -315,7 +315,7 @@ def cwl_runner(ctx, quiet, outdir, basedir, processfile, jobfile, access_token):
                 .group()
                 .replace("FinalOutput", "")
             )
-            json_output = out.encode("utf8").decode("unicode_escape")
+            json_output = out
         except AttributeError:
             logging.error("Workflow execution failed")
             sys.exit(1)

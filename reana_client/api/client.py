@@ -879,8 +879,14 @@ def get_workflow_logs(workflow, access_token, steps=None, page=None, size=None):
     :param page: page number of returned log list.
     :param size: page size of returned log list.
 
-    :return: a dictionary with a ``logs`` key containing a JSON string that
-             contains the requested logs.
+    :return: a dictionary with the ``workflow_id``, ``workflow_name``,
+             ``user``, ``live_logs_enabled`` and pagination keys (``page``,
+             ``size``, ``total``, ``has_next``, ``has_prev``), and a ``logs``
+             object with ``workflow_logs``, ``job_logs`` (a list of jobs in
+             creation order, each with ``id``, ``job_name``, ``status``,
+             ``compute_backend``, ``backend_job_id``, ``docker_img``, ``cmd``,
+             ``logs``, ``started_at`` and ``finished_at``), ``service_logs``
+             and ``engine_specific``. Missing values are ``None``.
     """
     try:
         response, http_response = current_rs_api_client.api.get_workflow_logs(

@@ -979,6 +979,12 @@ def workflow_logs(
 
     if json_format and follow:
         raise click.UsageError("--json and --follow cannot be used together.", ctx=ctx)
+    for option in ("page", "size"):
+        source = ctx.get_parameter_source(option)
+        if follow and source not in (None, click.core.ParameterSource.DEFAULT):
+            raise click.UsageError(
+                f"--follow and --{option} cannot be used together.", ctx=ctx
+            )
 
     available_filters = {
         "step": "job_name",

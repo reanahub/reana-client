@@ -147,7 +147,7 @@ class FakeBackend:
             "get_workflow_status": self.status,
             "get_workflow_logs": lambda: {
                 "live_logs_enabled": True,
-                "logs": json.dumps({"workflow_logs": "line", "job_logs": {}}),
+                "logs": {"workflow_logs": "line", "job_logs": []},
             },
             "get_files": lambda: {"items": []},
         }
@@ -208,8 +208,12 @@ def run_cwl(tmp_path, monkeypatch):
 
         def logs():
             if fake.elapsed < 1000:
-                return {"logs": "..."}
-            return {"logs": "FinalOutput{}FinalOutput Final process status"}
+                return {"logs": {"workflow_logs": "..."}}
+            return {
+                "logs": {
+                    "workflow_logs": "FinalOutput{}FinalOutput Final process status"
+                }
+            }
 
         api.current_rs_api_client.api.get_workflow_logs = fake.operation("logs", logs)
         workflow = tmp_path / "workflow.cwl"

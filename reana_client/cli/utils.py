@@ -588,23 +588,26 @@ class NotRequiredIf(click.Option):
         return super(NotRequiredIf, self).handle_parse_result(ctx, opts, args)
 
 
-def output_user_friendly_logs(workflow_logs, steps):
+# Job details shown in the plain-text logs, in this order.
+JOB_LOG_DETAILS = (
+    ("compute_backend", "Compute backend"),
+    ("backend_job_id", "Job ID"),
+    ("docker_img", "Docker image"),
+    ("cmd", "Command"),
+    ("status", "Status"),
+    ("started_at", "Started"),
+    ("finished_at", "Finished"),
+)
+
+
+def output_user_friendly_logs(workflow_logs, steps, workflow_id=None):
     """Output workflow logs in a user-friendly manner.
 
-    :param workflow_logs: Dictionary representing the workflow logs as they
-        are returned from the REST API.
+    :param workflow_logs: Dictionary representing the ``logs`` object of the
+        logs reply of the REST API.
     :param steps: List of steps to show logs for.
+    :param workflow_id: UUID of the workflow, shown with every step.
     """
-    key_to_description_mapping = {
-        "workflow_uuid": "Workflow ID",
-        "compute_backend": "Compute backend",
-        "backend_job_id": "Job ID",
-        "docker_img": "Docker image",
-        "cmd": "Command",
-        "status": "Status",
-        "started_at": "Started",
-        "finished_at": "Finished",
-    }
     # REANA Workflow Engine logs
     if workflow_logs.get("workflow_logs"):
         display_message("Workflow engine logs", msg_type="info", err=False)
@@ -613,10 +616,12 @@ def output_user_friendly_logs(workflow_logs, steps):
     if workflow_logs.get("engine_specific"):
         click.echo("\n")
         display_message("Engine internal logs", msg_type="info", err=False)
-        click.secho(workflow_logs["engine_specific"])
+        click.secho(
+            json.dumps(workflow_logs["engine_specific"], indent=2, ensure_ascii=False)
+        )
 
     # Service logs (e.g. Dask scheduler/worker pod logs)
-    service_logs = workflow_logs.get("service_logs", {})
+    service_logs = workflow_logs.get("service_logs") or {}
     service_names = sorted(
         service_name for service_name, entries in service_logs.items() if entries
     )
@@ -627,8 +632,8 @@ def output_user_friendly_logs(workflow_logs, steps):
             entries = service_logs[service_name]
             display_message(f"Service: {service_name}", msg_type="info", err=False)
             for entry in entries:
-                component = entry.get("component", "")
-                content = entry.get("content", "")
+                component = entry.get("component") or "unknown"
+                content = entry.get("content")
                 display_detail("Component", component)
                 if content:
                     display_detail("Logs")
@@ -641,10 +646,8 @@ def output_user_friendly_logs(workflow_logs, steps):
                         err=False,
                     )
 
-    returned_step_names = set(
-        workflow_logs["job_logs"][item]["job_name"]
-        for item in workflow_logs["job_logs"].keys()
-    )
+    job_logs = workflow_logs.get("job_logs") or []
+    returned_step_names = set(job.get("job_name") for job in job_logs)
     if steps:
         missing_steps = set(steps).difference(returned_step_names)
         if missing_steps:
@@ -655,41 +658,34 @@ def output_user_friendly_logs(workflow_logs, steps):
                 msg_type="error",
             )
     # Job logs
-    if workflow_logs["job_logs"]:
+    if job_logs:
         click.echo("\n")
         display_message("Job logs", msg_type="info", err=False)
-    for job_id, logs_info in workflow_logs["job_logs"].items():
-        if logs_info:
-            job_name_or_id = logs_info["job_name"] or job_id
-
-            display_message(f"Step: {job_name_or_id}", msg_type="info", err=False)
-            logs_output = logs_info["logs"]
-            # extract already used fields
-            del logs_info["logs"]
-            del logs_info["job_name"]
-
-            for key, value in logs_info.items():
-                if value:
-                    display_detail(
-                        key_to_description_mapping[key],
-                        value,
-                        value_colour=(
-                            JOB_STATUS_TO_MSG_COLOR.get(value)
-                            if key == "status"
-                            else None
-                        ),
-                    )
-            # show actual log content
-            if logs_output:
-                display_detail("Logs")
-                click.secho(logs_output)
-            else:
-                # Part of the log report, so keep it on stdout.
-                display_message(
-                    f"Step {job_name_or_id} emitted no logs.",
-                    msg_type="info",
-                    err=False,
-                )
+    for job in job_logs:
+        job_name_or_id = job.get("job_name") or job.get("id")
+        display_message(f"Step: {job_name_or_id}", msg_type="info", err=False)
+        details = [("Workflow ID", workflow_id, None)] + [
+            (
+                description,
+                job.get(key),
+                JOB_STATUS_TO_MSG_COLOR.get(job.get(key)) if key == "status" else None,
+            )
+            for key, description in JOB_LOG_DETAILS
+        ]
+        for description, value, colour in details:
+            if value:
+                display_detail(description, value, value_colour=colour)
+        # show actual log content
+        if job.get("logs"):
+            display_detail("Logs")
+            click.secho(job["logs"])
+        else:
+            # Part of the log report, so keep it on stdout.
+            display_message(
+                f"Step {job_name_or_id} emitted no logs.",
+                msg_type="info",
+                err=False,
+            )
 
 
 def retrieve_workflow_logs(
@@ -713,24 +709,26 @@ def retrieve_workflow_logs(
         page=page,
         size=size,
     )
-    workflow_logs = json.loads(response["logs"])
+    workflow_logs = response["logs"]
     if filters:
-        for key, value in chosen_filters.items():
-            unwanted_steps = [
-                k
-                for k, v in workflow_logs["job_logs"].items()
-                if v[available_filters[key]] != value
-            ]
-            for job_id in unwanted_steps:
-                del workflow_logs["job_logs"][job_id]
+        workflow_logs["job_logs"] = [
+            job
+            for job in workflow_logs["job_logs"]
+            if all(
+                job.get(available_filters[key]) == value
+                for key, value in chosen_filters.items()
+            )
+        ]
 
     if json_format:
-        display_json(workflow_logs)
+        display_json(response)
         sys.exit(0)
-    else:
-        from reana_client.cli.utils import output_user_friendly_logs
 
-    output_user_friendly_logs(workflow_logs, None if not steps else list(set(steps)))
+    output_user_friendly_logs(
+        workflow_logs,
+        None if not steps else list(set(steps)),
+        workflow_id=response.get("workflow_id"),
+    )
 
 
 def follow_workflow_logs(
@@ -756,6 +754,7 @@ def follow_workflow_logs(
     step = steps[0] if steps else None
 
     previous_logs = ""
+    previous_job_id = None
 
     while True:
         response = get_workflow_logs(
@@ -770,19 +769,21 @@ def follow_workflow_logs(
             )
             return
 
-        json_response = json.loads(response.get("logs"))
+        workflow_logs = response["logs"]
 
         if step:
-            jobs = json_response["job_logs"]
-
+            # Jobs come in creation order, so the last one is the latest attempt.
+            jobs = [job for job in workflow_logs["job_logs"] if job["job_name"] == step]
             if not jobs:
                 raise Exception(f"Step data not found: {step}")
-
-            job = next(iter(jobs.values()))  # get values of the first job
-            logs = job["logs"]
+            job = jobs[-1]
+            if job["id"] != previous_job_id:
+                previous_logs = ""
+                previous_job_id = job["id"]
+            logs = job["logs"] or ""
             status = job["status"]
         else:
-            logs = json_response["workflow_logs"]
+            logs = workflow_logs["workflow_logs"] or ""
             status = get_workflow_status(workflow, access_token).get("status")
 
         previous_lines = previous_logs.splitlines()

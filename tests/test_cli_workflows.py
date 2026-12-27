@@ -1689,7 +1689,12 @@ def test_get_workflow_logs(client_config):
     """Test workflow logs."""
     status_code = 200
     response = {
-        "logs": '{"workflow_logs": "workflow logs test"}',
+        "logs": {
+            "workflow_logs": "workflow logs test",
+            "job_logs": [],
+            "service_logs": {},
+            "engine_specific": None,
+        },
         "user": "00000000-0000-0000-0000-000000000000",
         "workflow_id": "26a55924-83c9-493b-841b-8fd7629e25c9",
         "workflow_name": "helloworld-serial-kubernetes0.3",
@@ -1712,7 +1717,8 @@ def test_get_workflow_logs(client_config):
             json_response = json.loads(result.output)
             assert result.exit_code == 0
             assert isinstance(json_response, dict)
-            assert json_response["workflow_logs"] in "workflow logs test"
+            assert json_response["logs"]["workflow_logs"] == "workflow logs test"
+            assert json_response["workflow_id"] == response["workflow_id"]
 
 
 def test_workflow_logs_refuses_json_with_follow(client_config, streams_runner):
@@ -1731,13 +1737,106 @@ def test_workflow_logs_refuses_json_with_follow(client_config, streams_runner):
     api.api.get_workflow_logs.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "options, option", [(["--page", "1"], "--page"), (["--size", "5"], "--size")]
+)
+def test_workflow_logs_refuses_follow_with_pagination(
+    client_config, streams_runner, options, option
+):
+    """Test that logs refuses --follow together with --page or --size."""
+    env = client_config("localhost")
+    runner = streams_runner(env=env)
+    with runner.isolation():
+        with patch("reana_client.api.client.current_rs_api_client") as api:
+            result = runner.invoke(
+                cli,
+                ["logs", "-t", "000000", "-w", "myanalysis", "--follow", *options],
+            )
+    assert result.exit_code == 2
+    assert f"--follow and {option} cannot be used together" in result.stderr
+    api.api.get_workflow_logs.assert_not_called()
+
+
+def test_follow_job_logs_of_the_latest_job(client_config):
+    """Test following the latest job of a step, starting afresh when it changes."""
+
+    def reply(jobs):
+        return {
+            "logs": {
+                "workflow_logs": "",
+                "job_logs": [
+                    {
+                        "id": id_,
+                        "job_name": "hello1",
+                        "status": status,
+                        "compute_backend": None,
+                        "backend_job_id": None,
+                        "docker_img": None,
+                        "cmd": None,
+                        "logs": logs,
+                        "started_at": None,
+                        "finished_at": None,
+                    }
+                    for id_, status, logs in jobs
+                ],
+                "service_logs": {},
+                "engine_specific": None,
+            },
+            "user": "00000000-0000-0000-0000-000000000000",
+            "workflow_id": "26a55924-83c9-493b-841b-8fd7629e25c9",
+            "workflow_name": "helloworld",
+            "live_logs_enabled": True,
+            "page": 1,
+            "size": None,
+            "total": len(jobs),
+            "has_next": False,
+            "has_prev": False,
+        }
+
+    replies = [
+        reply([("first", "running", "attempt\n")]),
+        reply([("first", "failed", "attempt\n"), ("second", "running", "attempt\n")]),
+        reply(
+            [
+                ("first", "failed", "attempt\n"),
+                ("second", "finished", "attempt\nmore\n"),
+            ]
+        ),
+    ]
+    mock_http_response = Mock()
+    mock_http_response.status_code = 200
+    mock_http_client, mock_result = Mock(), Mock()
+    mock_result.result.side_effect = [(r, mock_http_response) for r in replies]
+    mock_http_client.request.return_value = mock_result
+    runner = CliRunner(env=client_config("localhost"))
+    with runner.isolation(), patch(
+        "reana_client.api.client.current_rs_api_client",
+        BaseAPIClient(
+            "reana-server", http_client=mock_http_client, server_url="https://localhost"
+        )._client,
+    ), patch("reana_client.cli.utils.time.sleep"):
+        result = runner.invoke(
+            cli,
+            ["logs", "-t", "000000", "--follow", "-i", 1, "-w", "helloworld"]
+            + ["--filter", "step=hello1"],
+        )
+    assert result.exit_code == 0, result.output
+    assert result.output == (
+        "attempt\n"
+        "attempt\n"
+        "more\n"
+        "==> Job has completed, you might want to rerun the command without the "
+        "--follow flag.\n"
+    )
+
+
 def test_follow_job_logs(client_config):
     """Test follow job logs."""
     logs = {
         "workflow_logs": "workflow logs test",
-        "job_logs": {
-            "job_id": {
-                "workflow_uuid": "26a55924-83c9-493b-841b-8fd7629e25c9",
+        "job_logs": [
+            {
+                "id": "job_id",
                 "job_name": "hello1",
                 "compute_backend": "Kubernetes",
                 "backend_job_id": "reana-run-job-42532a36-4a41-4acf-a3b0-d61655030f43",
@@ -1748,21 +1847,21 @@ def test_follow_job_logs(client_config):
                 "started_at": "2024-09-26T09:02:36",
                 "finished_at": None,
             }
-        },
+        ],
     }
     logs_next = copy.deepcopy(logs)
-    logs_next["job_logs"]["job_id"]["status"] = "stopped"
-    logs_next["job_logs"]["job_id"]["logs"] = "job test logs\nmore job logs\n"
+    logs_next["job_logs"][0]["status"] = "stopped"
+    logs_next["job_logs"][0]["logs"] = "job test logs\nmore job logs\n"
 
     response = {
-        "logs": json.dumps(logs),
+        "logs": logs,
         "user": "00000000-0000-0000-0000-000000000000",
         "workflow_id": "26a55924-83c9-493b-841b-8fd7629e25c9",
         "workflow_name": "helloworld-serial-kubernetes0.3",
         "live_logs_enabled": True,
     }
     response_next = copy.deepcopy(response)
-    response_next["logs"] = json.dumps(logs_next)
+    response_next["logs"] = logs_next
 
     env = client_config("localhost")
     mock_http_response = Mock()
@@ -1812,9 +1911,9 @@ def test_follow_live_logs_disabled(client_config):
     """Test follow job logs when live logs are disabled."""
     logs = {
         "workflow_logs": "",
-        "job_logs": {
-            "job_id": {
-                "workflow_uuid": "26a55924-83c9-493b-841b-8fd7629e25c9",
+        "job_logs": [
+            {
+                "id": "job_id",
                 "job_name": "hello1",
                 "compute_backend": "Kubernetes",
                 "backend_job_id": "reana-run-job-42532a36-4a41-4acf-a3b0-d61655030f43",
@@ -1825,11 +1924,11 @@ def test_follow_live_logs_disabled(client_config):
                 "started_at": "2024-09-26T09:02:36",
                 "finished_at": None,
             }
-        },
+        ],
     }
 
     response = {
-        "logs": json.dumps(logs),
+        "logs": logs,
         "user": "00000000-0000-0000-0000-000000000000",
         "workflow_id": "26a55924-83c9-493b-841b-8fd7629e25c9",
         "workflow_name": "helloworld-serial-kubernetes0.3",

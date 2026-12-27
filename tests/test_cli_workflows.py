@@ -2793,7 +2793,7 @@ def test_workflow_diff_without_differences(client_config):
         },
     )
     assert result.exit_code == 0, result.output
-    assert "==> No differences in REANA specifications." in result.output
+    assert result.output == "No differences in REANA specifications.\n"
     assert "Differences in workflow" not in result.output
 
 
@@ -2808,3 +2808,23 @@ def test_workflow_diff_shows_empty_lines(client_config):
     )
     assert result.exit_code == 0, result.output
     assert "-a\n\n+b\n" in result.output
+
+
+def test_workflow_diff_separates_workspace_section(client_config, monkeypatch):
+    """One empty line separates the specification and workspace sections."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    result = _run_diff(
+        client_config,
+        {
+            "reana_specification": {"inputs": ["-a", "+b"]},
+            "workspace_listing": "Only in wf.1: code\n",
+        },
+    )
+    assert result.output == (
+        "==> Differences in workflow inputs\n"
+        "-a\n"
+        "+b\n"
+        "\n"
+        "==> Differences in workflow workspace\n"
+        "Only in wf.1: code\n"
+    )

@@ -543,6 +543,71 @@ def test_output_user_friendly_logs_basic_output(capsys):
     assert "Step: step1" in out
 
 
+def _logs_with_failed_step():
+    return {
+        "workflow_logs": "ENGINE LOG",
+        "job_logs": {
+            "1": {
+                "workflow_uuid": "uuid",
+                "job_name": "fitdata",
+                "compute_backend": "Kubernetes",
+                "backend_job_id": "reana-run-job-1",
+                "docker_img": "img",
+                "cmd": "echo hi",
+                "status": "failed",
+                "logs": "JOB LOG",
+                "started_at": "t0",
+                "finished_at": "t1",
+            }
+        },
+        "service_logs": {
+            "dask-service": [{"component": "scheduler", "content": "SCHED LOG"}]
+        },
+    }
+
+
+def test_output_user_friendly_logs_keeps_grep_lines(capsys, monkeypatch):
+    """``grep '^==>'`` lists the headings and the job details."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    cli_utils.output_user_friendly_logs(_logs_with_failed_step(), steps=None)
+    out = capsys.readouterr().out
+    assert [line for line in out.splitlines() if line.startswith("==>")] == [
+        "==> Workflow engine logs",
+        "==> Service logs",
+        "==> Service: dask-service",
+        "==> Component: scheduler",
+        "==> Logs:",
+        "==> Job logs",
+        "==> Step: fitdata",
+        "==> Workflow ID: uuid",
+        "==> Compute backend: Kubernetes",
+        "==> Job ID: reana-run-job-1",
+        "==> Docker image: img",
+        "==> Command: echo hi",
+        "==> Status: failed",
+        "==> Started: t0",
+        "==> Finished: t1",
+        "==> Logs:",
+    ]
+
+
+def test_output_user_friendly_logs_styles_headings_and_details(monkeypatch):
+    """Headings are bold, details have bold labels, statuses are coloured."""
+    monkeypatch.delenv("NO_COLOR", raising=False)
+
+    @click.command()
+    def render():
+        cli_utils.output_user_friendly_logs(_logs_with_failed_step(), steps=None)
+
+    out = CliRunner().invoke(render, color=True).output
+    arrow = "\x1b[34m\x1b[1m==> \x1b[0m"
+    assert f"{arrow}\x1b[1mJob logs\x1b[0m\n" in out
+    assert f"{arrow}\x1b[1mStep: fitdata\x1b[0m\n" in out
+    assert f"{arrow}\x1b[1mCommand:\x1b[0m echo hi\n" in out
+    assert f"{arrow}\x1b[1mStatus:\x1b[0m \x1b[31mfailed\x1b[0m\n" in out
+    assert "\x1b[33m" not in out
+
+
 def test_output_user_friendly_logs_empty_service_logs(capsys):
     workflow_logs = {
         "workflow_logs": "ENGINE LOG\n",

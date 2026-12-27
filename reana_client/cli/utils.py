@@ -45,7 +45,7 @@ from reana_client.config import (
     selected_server,
     server_description,
 )
-from reana_client.printer import display_json, display_message
+from reana_client.printer import display_detail, display_json, display_message
 from reana_client.utils import workflow_uuid_or_name
 
 
@@ -551,16 +551,14 @@ def output_user_friendly_logs(workflow_logs, steps):
         "started_at": "Started",
         "finished_at": "Finished",
     }
-    leading_mark = "==>"
-
     # REANA Workflow Engine logs
     if workflow_logs.get("workflow_logs"):
-        click.secho(f"{leading_mark} Workflow engine logs", bold=True, fg="yellow")
+        display_message("Workflow engine logs", msg_type="info", err=False)
         click.echo(workflow_logs["workflow_logs"])
 
     if workflow_logs.get("engine_specific"):
         click.echo("\n")
-        click.secho(f"{leading_mark} Engine internal logs", fg="yellow")
+        display_message("Engine internal logs", msg_type="info", err=False)
         click.secho(workflow_logs["engine_specific"])
 
     # Service logs (e.g. Dask scheduler/worker pod logs)
@@ -570,20 +568,16 @@ def output_user_friendly_logs(workflow_logs, steps):
     )
     if service_names:
         click.echo("\n")
-        click.secho(f"{leading_mark} Service logs", bold=True, fg="yellow")
+        display_message("Service logs", msg_type="info", err=False)
         for service_name in service_names:
             entries = service_logs[service_name]
-            click.secho(
-                f"{leading_mark} Service: {service_name}",
-                bold=True,
-                fg="yellow",
-            )
+            display_message(f"Service: {service_name}", msg_type="info", err=False)
             for entry in entries:
                 component = entry.get("component", "")
                 content = entry.get("content", "")
-                click.secho(f"{leading_mark} Component: {component}", fg="yellow")
+                display_detail("Component", component)
                 if content:
-                    click.secho(f"{leading_mark} Logs:", fg="yellow")
+                    display_detail("Logs")
                     click.secho(content)
                 else:
                     # Part of the log report, so keep it on stdout.
@@ -609,16 +603,12 @@ def output_user_friendly_logs(workflow_logs, steps):
     # Job logs
     if workflow_logs["job_logs"]:
         click.echo("\n")
-        click.secho("{} Job logs".format(leading_mark), bold=True, fg="yellow")
+        display_message("Job logs", msg_type="info", err=False)
     for job_id, logs_info in workflow_logs["job_logs"].items():
         if logs_info:
             job_name_or_id = logs_info["job_name"] or job_id
 
-            click.secho(
-                f"{leading_mark} Step: {job_name_or_id}",
-                bold=True,
-                fg=JOB_STATUS_TO_MSG_COLOR.get(logs_info["status"]),
-            )
+            display_message(f"Step: {job_name_or_id}", msg_type="info", err=False)
             logs_output = logs_info["logs"]
             # extract already used fields
             del logs_info["logs"]
@@ -626,17 +616,18 @@ def output_user_friendly_logs(workflow_logs, steps):
 
             for key, value in logs_info.items():
                 if value:
-                    title = click.style(
-                        f"{leading_mark} {key_to_description_mapping[key]}:",
-                        fg=JOB_STATUS_TO_MSG_COLOR.get(logs_info["status"]),
+                    display_detail(
+                        key_to_description_mapping[key],
+                        value,
+                        value_colour=(
+                            JOB_STATUS_TO_MSG_COLOR.get(value)
+                            if key == "status"
+                            else None
+                        ),
                     )
-                    click.echo(f"{title} {value}")
             # show actual log content
             if logs_output:
-                click.secho(
-                    f"{leading_mark} Logs:",
-                    fg=JOB_STATUS_TO_MSG_COLOR.get(logs_info["status"]),
-                )
+                display_detail("Logs")
                 click.secho(logs_output)
             else:
                 # Part of the log report, so keep it on stdout.

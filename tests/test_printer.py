@@ -14,7 +14,7 @@ import sys
 
 import pytest
 
-from reana_client.printer import display_json, display_message
+from reana_client.printer import display_detail, display_json, display_message
 
 
 @pytest.mark.parametrize("indented", [False, True])
@@ -89,6 +89,37 @@ def test_display_message_colours_only_the_heading_line(monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
     plain = CliRunner().invoke(render, color=True).output
     assert plain == "==> Title\nBody\nError: Failed.\n"
+
+
+def test_display_detail_shows_bold_label_and_regular_value(monkeypatch):
+    """Details have a blue arrow, a bold label and an optionally coloured value."""
+    import click
+    from click.testing import CliRunner
+
+    @click.command()
+    def render():
+        display_detail("Command", "echo 1")
+        display_detail("Status", "failed", value_colour="red")
+        display_detail("Logs")
+
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    coloured = CliRunner().invoke(render, color=True).output
+    arrow = "\x1b[34m\x1b[1m==> \x1b[0m"
+    assert coloured == (
+        f"{arrow}\x1b[1mCommand:\x1b[0m echo 1\n"
+        f"{arrow}\x1b[1mStatus:\x1b[0m \x1b[31mfailed\x1b[0m\n"
+        f"{arrow}\x1b[1mLogs:\x1b[0m\n"
+    )
+    monkeypatch.setenv("NO_COLOR", "1")
+    plain = CliRunner().invoke(render, color=True).output
+    assert plain == "==> Command: echo 1\n==> Status: failed\n==> Logs:\n"
+
+
+def test_display_detail_without_value_has_no_trailing_space(capsys):
+    """An empty value shows the label alone, as no value does."""
+    display_detail("Component", "")
+    display_detail("Logs")
+    assert capsys.readouterr().out == "==> Component:\n==> Logs:\n"
 
 
 @pytest.mark.parametrize(

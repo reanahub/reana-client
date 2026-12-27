@@ -1632,7 +1632,6 @@ def workflow_diff(
             else:
                 click.echo(line)
 
-    leading_mark = "==>"
     try:
         response = diff_workflows(
             workflow_a, workflow_b, brief, access_token, str(context_lines)
@@ -1641,33 +1640,27 @@ def workflow_diff(
         if specification_diff:
             nonempty_sections = {k: v for k, v in specification_diff.items() if v}
             if not nonempty_sections:
-                click.secho(
-                    "{} No differences in REANA specifications.".format(leading_mark),
-                    bold=True,
-                    fg="yellow",
-                )
+                display_message("No differences in REANA specifications.")
             # Show the sections alphabetically, with the workflow section last,
             # under the name of specification.
             for section in sorted(
                 nonempty_sections, key=lambda s: (s == "workflow", s)
             ):
-                click.secho(
-                    "{} Differences in workflow {}".format(
-                        leading_mark,
-                        "specification" if section == "workflow" else section,
+                display_message(
+                    "Differences in workflow {}".format(
+                        "specification" if section == "workflow" else section
                     ),
-                    bold=True,
-                    fg="yellow",
+                    msg_type="info",
+                    err=False,
                 )
                 print_color_diff(nonempty_sections[section])
-        display_message("")  # Leave 1 line for separation
         workspace_diff = response.get("workspace_listing")
         if workspace_diff:
+            if specification_diff:
+                display_message("")  # Separate the workspace section
             workspace_diff = workspace_diff.splitlines()
-            click.secho(
-                "{} Differences in workflow workspace".format(leading_mark),
-                bold=True,
-                fg="yellow",
+            display_message(
+                "Differences in workflow workspace", msg_type="info", err=False
             )
             print_color_diff(workspace_diff)
 

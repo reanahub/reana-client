@@ -68,6 +68,30 @@ def display_message(msg, msg_type=None, indented=False, err=None):
     click.echo(line, err=err, color=color)
 
 
+def display_detail(label, value=None, value_colour=None):
+    """Display a labelled detail of the results on standard output.
+
+    Details are ``==>`` lines with a bold label and a regular value, such as
+    ``==> Status: finished``, so that ``grep '^==>'`` lists them together with
+    the headings of a report.
+
+    :param label: Label of the detail, without the colon
+    :param value: Value of the detail, if any
+    :param value_colour: Colour of the value, for example of a job status
+    :type label: str
+    :type value: str
+    :type value_colour: str
+    """
+    color = False if os.environ.get("NO_COLOR") else None
+    line = click.style("==> ", fg=PRINTER_COLOUR_INFO, bold=True) + click.style(
+        f"{label}:", bold=True
+    )
+    value = "" if value is None else str(value)
+    if value:
+        line += " " + (click.style(value, fg=value_colour) if value_colour else value)
+    click.echo(line, color=color)
+
+
 def display_json(data):
     """Display data as JSON on standard output.
 

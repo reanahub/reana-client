@@ -1577,6 +1577,14 @@ def workflow_delete(  # noqa: C901
             sys.exit(1)
 
 
+def _get_workspace_warnings(response):
+    """Return why the workspace comparison of a ``diff`` reply is incomplete."""
+    warnings = response.get("workspace_warnings") or []
+    if response.get("workspace_listing") is None and not warnings:
+        return ["The workspaces could not be compared."]
+    return warnings
+
+
 @workflow_management_group.command("diff", cls=DiffExitStatusCommand)
 @click.argument(
     "workflow_a",
@@ -1613,7 +1621,9 @@ def workflow_diff(
     difference in workflow run parameters, the generated files, the logs, etc.
 
     As ``diff`` does, the command exits with 0 when the workflows do not differ,
-    with 1 when they differ, and with 2 on errors.
+    with 1 when they differ, and with 2 on errors. It also exits with 2 when the
+    workspaces cannot be compared completely, after showing the differences
+    found and the reasons as warnings.
 
     Examples:\n
     \t $ reana-client diff myanalysis.42 myotheranalysis.43\n
@@ -1638,6 +1648,7 @@ def workflow_diff(
                 click.echo(line)
 
     differ = False
+    workspace_warnings = []
     try:
         response = diff_workflows(
             workflow_a, workflow_b, brief, access_token, str(context_lines)
@@ -1671,6 +1682,9 @@ def workflow_diff(
                 "Differences in workflow workspace", msg_type="info", err=False
             )
             print_color_diff(workspace_diff)
+        workspace_warnings = _get_workspace_warnings(response)
+        for warning in workspace_warnings:
+            display_message(warning, msg_type="warning")
 
     except requests.RequestException:
         raise
@@ -1682,6 +1696,9 @@ def workflow_diff(
             msg_type="error",
         )
         sys.exit(1)
+    if workspace_warnings:
+        # The comparison is incomplete, whatever differences it found.
+        sys.exit(2)
     if differ:
         raise DifferencesFound()
 

@@ -1313,11 +1313,15 @@ def diff_workflows(workflow_id_a, workflow_id_b, brief, access_token, context_li
                           context lines shown in the diff output.
     :param access_token: API token of user requesting diff.
 
-    :return: a dictionary with the keys ``reana_specification`` and
-        ``workspace_listing``. The first maps each section of the REANA
-        specification to the list of lines of its unified diff, empty when
-        the section does not differ. The second is the text of the
-        recursive diff of the two workspaces, empty when they do not differ.
+    :return: a dictionary with the keys ``reana_specification``,
+        ``workspace_listing`` and ``workspace_warnings``. The first maps each
+        section of the REANA specification to the list of lines of its
+        unified diff, empty when the section does not differ. The second is
+        the text of the recursive diff of the two workspaces, empty when no
+        differences were found, or ``None`` when the workspaces cannot be
+        compared at all. The third lists why the workspace comparison is
+        incomplete, and is empty if and only if the comparison is complete,
+        so an empty listing means identical workspaces only without warnings.
     """
     try:
         response, http_response = current_rs_api_client.api.get_workflow_diff(

@@ -2725,10 +2725,10 @@ def test_symlinked_default_specification_is_refused(tmp_path, monkeypatch):
     assert "The selected REANA specification must be a regular file." in (result.output)
 
 
-def _run_diff(client_config, response):
+def _run_diff(client_config, response, make_runner=CliRunner):
     """Run ``diff`` against a server replying with ``response``."""
     mock_http_response = Mock(status_code=200)
-    runner = CliRunner(env=client_config("localhost"))
+    runner = make_runner(env=client_config("localhost"))
     with runner.isolation():
         with patch(
             "reana_client.api.client.current_rs_api_client",
@@ -2819,8 +2819,41 @@ def test_workflow_diff_shows_empty_lines(client_config):
             {"reana_specification": {"inputs": []}, "workspace_listing": "Only in a\n"},
             1,
         ),
+        (
+            {
+                "reana_specification": {"inputs": []},
+                "workspace_listing": "",
+                "workspace_warnings": ["Cannot compare a and b: Permission denied."],
+            },
+            2,
+        ),
+        (
+            {
+                "reana_specification": {"inputs": ["-a", "+b"]},
+                "workspace_listing": "Only in a\n",
+                "workspace_warnings": ["A further 2 warnings were omitted."],
+            },
+            2,
+        ),
+        (
+            {
+                "reana_specification": {"inputs": []},
+                "workspace_listing": None,
+                "workspace_warnings": ["Workspace of wf.2 does not exist."],
+            },
+            2,
+        ),
+        ({"reana_specification": {"inputs": []}, "workspace_listing": None}, 2),
     ],
-    ids=["identical", "specification", "workspace"],
+    ids=[
+        "identical",
+        "specification",
+        "workspace",
+        "incomplete",
+        "incomplete with differences",
+        "not compared",
+        "not compared without warnings",
+    ],
 )
 def test_workflow_diff_exit_status_tells_whether_workflows_differ(
     client_config, response, exit_code
@@ -2896,3 +2929,56 @@ def test_workflow_diff_exits_with_130_when_interrupted(client_config):
         result = runner.invoke(cli, ["diff", "wf.1", "wf.2", "-t", "000000"])
     assert result.exit_code == 130, result.output
     assert "Aborted!" in result.output
+
+
+def test_workflow_diff_shows_workspace_warnings_after_differences(
+    client_config, monkeypatch, streams_runner
+):
+    """Differences go to standard output, and warnings to standard error."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    result = _run_diff(
+        client_config,
+        {
+            "reana_specification": {"inputs": []},
+            "workspace_listing": "Only in wf.1: code\n",
+            "workspace_warnings": [
+                "Cannot compare wf.1/a and wf.2/a: Permission denied."
+            ],
+        },
+        streams_runner,
+    )
+    assert result.exit_code == 2, result.output
+    assert result.stdout == (
+        "No differences in REANA specifications.\n"
+        "\n"
+        "==> Differences in workflow workspace\n"
+        "Only in wf.1: code\n"
+    )
+    assert "Cannot compare wf.1/a and wf.2/a: Permission denied." in result.stderr
+
+
+@pytest.mark.parametrize(
+    "warnings, expected",
+    [
+        (["Workspace of wf.2 does not exist."], "Workspace of wf.2 does not exist."),
+        ([], "The workspaces could not be compared."),
+    ],
+    ids=["with warnings", "without warnings"],
+)
+def test_workflow_diff_shows_no_workspace_section_when_not_compared(
+    client_config, monkeypatch, streams_runner, warnings, expected
+):
+    """A workspace comparison that did not happen shows only its warnings."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    result = _run_diff(
+        client_config,
+        {
+            "reana_specification": {"inputs": ["-a", "+b"]},
+            "workspace_listing": None,
+            "workspace_warnings": warnings,
+        },
+        streams_runner,
+    )
+    assert result.exit_code == 2, result.output
+    assert result.stdout == "==> Differences in workflow inputs\n-a\n+b\n"
+    assert expected in result.stderr

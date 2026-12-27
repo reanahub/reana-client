@@ -412,8 +412,8 @@ def get_workflow_status(workflow, access_token):
     :param access_token: access token of the current user.
 
     :return: a dictionary with the information about the workflow status.
-             The dictionary has the following keys: ``id``, ``logs``, ``name``,
-             ``progress``, ``status``, ``user``.
+             The dictionary has the following keys: ``created``, ``id``,
+             ``name``, ``progress``, ``status``, ``user``.
     """
     try:
         response, http_response = current_rs_api_client.api.get_workflow_status(

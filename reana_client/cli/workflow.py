@@ -7,7 +7,6 @@
 # under the terms of the MIT License; see LICENSE file for more details.
 """REANA client workflow related commands."""
 
-import json
 import logging
 import os
 import sys
@@ -1635,8 +1634,8 @@ def workflow_diff(
         response = diff_workflows(
             workflow_a, workflow_b, brief, access_token, str(context_lines)
         )
-        if response.get("reana_specification"):
-            specification_diff = json.loads(response["reana_specification"])
+        specification_diff = response.get("reana_specification")
+        if specification_diff:
             nonempty_sections = {k: v for k, v in specification_diff.items() if v}
             if not nonempty_sections:
                 click.secho(
@@ -1644,18 +1643,22 @@ def workflow_diff(
                     bold=True,
                     fg="yellow",
                 )
-            # Rename section workflow -> specification
-            if "workflow" in nonempty_sections:
-                nonempty_sections["specification"] = nonempty_sections.pop("workflow")
-            for section, content in nonempty_sections.items():
+            # Show the sections alphabetically, with the workflow section last,
+            # under the name of specification.
+            for section in sorted(
+                nonempty_sections, key=lambda s: (s == "workflow", s)
+            ):
                 click.secho(
-                    "{} Differences in workflow {}".format(leading_mark, section),
+                    "{} Differences in workflow {}".format(
+                        leading_mark,
+                        "specification" if section == "workflow" else section,
+                    ),
                     bold=True,
                     fg="yellow",
                 )
-                print_color_diff(content)
+                print_color_diff(nonempty_sections[section])
         display_message("")  # Leave 1 line for separation
-        workspace_diff = json.loads(response.get("workspace_listing"))
+        workspace_diff = response.get("workspace_listing")
         if workspace_diff:
             workspace_diff = workspace_diff.splitlines()
             click.secho(

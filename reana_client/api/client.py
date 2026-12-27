@@ -1313,11 +1313,11 @@ def diff_workflows(workflow_id_a, workflow_id_b, brief, access_token, context_li
                           context lines shown in the diff output.
     :param access_token: API token of user requesting diff.
 
-    :return: a list of dictionaries composed by ``asset``, ``type``, ``lines``,
-        ``a`` and ``b``. Asset refers to the workflow asset where a
-        difference was found, type refers to the asset type, lines refer
-        to the lines of the file where the differences are and a, b fields
-        are the actual lines that differ.
+    :return: a dictionary with the keys ``reana_specification`` and
+        ``workspace_listing``. The first maps each section of the REANA
+        specification to the list of lines of its unified diff, empty when
+        the section does not differ. The second is the text of the
+        recursive diff of the two workspaces, empty when they do not differ.
     """
     try:
         response, http_response = current_rs_api_client.api.get_workflow_diff(

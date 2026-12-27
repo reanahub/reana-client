@@ -2723,3 +2723,55 @@ def test_symlinked_default_specification_is_refused(tmp_path, monkeypatch):
 
     assert result.exit_code == 2
     assert "The selected REANA specification must be a regular file." in (result.output)
+
+
+def _run_diff(client_config, response):
+    """Run ``diff`` against a server replying with ``response``."""
+    mock_http_response = Mock(status_code=200)
+    runner = CliRunner(env=client_config("localhost"))
+    with runner.isolation():
+        with patch(
+            "reana_client.api.client.current_rs_api_client",
+            make_mock_api_client("reana-server")(response, mock_http_response),
+        ):
+            return runner.invoke(cli, ["diff", "wf.1", "wf.2", "-t", "000000"])
+
+
+def test_workflow_diff_shows_sections_in_fixed_order(client_config):
+    """Sections show alphabetically, with the workflow section last."""
+    result = _run_diff(
+        client_config,
+        {
+            "reana_specification": {
+                "workflow": ["-{'type': 'serial'}", "+{'type': 'yadage'}"],
+                "outputs": [],
+                "zeta": ["-1", "+2"],
+                "inputs": ["@@ -1 +1 @@\n", "-100000", "+200000"],
+            },
+            "workspace_listing": "Only in wf.1: code\n",
+        },
+    )
+    assert result.exit_code == 0, result.output
+    headings = [line for line in result.output.splitlines() if line.startswith("==>")]
+    assert headings == [
+        "==> Differences in workflow inputs",
+        "==> Differences in workflow zeta",
+        "==> Differences in workflow specification",
+        "==> Differences in workflow workspace",
+    ]
+    assert "+{'type': 'yadage'}" in result.output
+    assert "Only in wf.1: code" in result.output
+
+
+def test_workflow_diff_without_differences(client_config):
+    """Empty sections and an empty listing show no differences."""
+    result = _run_diff(
+        client_config,
+        {
+            "reana_specification": {"inputs": [], "workflow": []},
+            "workspace_listing": "",
+        },
+    )
+    assert result.exit_code == 0, result.output
+    assert "==> No differences in REANA specifications." in result.output
+    assert "Differences in workflow" not in result.output

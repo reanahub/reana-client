@@ -1621,13 +1621,16 @@ def workflow_diff(
     def print_color_diff(lines):
         for line in lines:
             line_color = None
-            if line[0] == "@":
+            if line.startswith("@"):
                 line_color = "cyan"
-            elif line[0] == "-":
+            elif line.startswith("-"):
                 line_color = "red"
-            elif line[0] == "+":
+            elif line.startswith("+"):
                 line_color = "green"
-            click.secho(line, fg=line_color)
+            if line_color:
+                click.secho(line, fg=line_color)
+            else:
+                click.echo(line)
 
     leading_mark = "==>"
     try:

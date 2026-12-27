@@ -2737,6 +2737,26 @@ def _run_diff(client_config, response):
             return runner.invoke(cli, ["diff", "wf.1", "wf.2", "-t", "000000"])
 
 
+def test_workflow_diff_prints_uncoloured_lines_plainly(client_config, monkeypatch):
+    """Empty and context lines carry no colour codes on a terminal."""
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    runner = CliRunner(env=client_config("localhost"))
+    with runner.isolation(), patch(
+        "reana_client.api.client.current_rs_api_client",
+        make_mock_api_client("reana-server")(
+            {
+                "reana_specification": {"inputs": ["-a", "", " context", "+b"]},
+                "workspace_listing": "",
+            },
+            Mock(status_code=200),
+        ),
+    ):
+        result = runner.invoke(
+            cli, ["diff", "wf.1", "wf.2", "-t", "000000"], color=True
+        )
+    assert "\x1b[31m-a\x1b[0m\n\n context\n\x1b[32m+b\x1b[0m\n" in result.output
+
+
 def test_workflow_diff_shows_sections_in_fixed_order(client_config):
     """Sections show alphabetically, with the workflow section last."""
     result = _run_diff(
@@ -2775,3 +2795,16 @@ def test_workflow_diff_without_differences(client_config):
     assert result.exit_code == 0, result.output
     assert "==> No differences in REANA specifications." in result.output
     assert "Differences in workflow" not in result.output
+
+
+def test_workflow_diff_shows_empty_lines(client_config):
+    """An empty diff line shows as an empty line."""
+    result = _run_diff(
+        client_config,
+        {
+            "reana_specification": {"inputs": ["-a", "", "+b"]},
+            "workspace_listing": "",
+        },
+    )
+    assert result.exit_code == 0, result.output
+    assert "-a\n\n+b\n" in result.output

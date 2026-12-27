@@ -273,3 +273,9 @@ MAX_RUN_LABELS_SHOWN = 10
 
 CLI_WORKFLOWS_LIST_MAX_RESULTS = 1000
 """Max number of workflow runs to fetch in a single API call (used when resolving restarts)."""
+
+BROKEN_PIPE_EXIT_CODE = 141
+"""Exit status when the reader of the output goes away, as for SIGPIPE."""
+
+INTERRUPTED_EXIT_CODE = 130
+"""Exit status when the user interrupts a command, as for SIGINT."""

@@ -480,9 +480,10 @@ files = [
     for i in range(20000)
 ]
 download = (b"x" * 1000000, "test.dat", False)
+diff = {"reana_specification": {}, "workspace_listing": "Only in a: f\\n" * 200000}
 with patch("reana_client.api.client.list_files", return_value=files), patch(
     "reana_client.api.client.download_file", return_value=download
-):
+), patch("reana_client.api.client.diff_workflows", return_value=diff):
     cli(sys.argv[1:])
 """
 
@@ -493,12 +494,15 @@ with patch("reana_client.api.client.list_files", return_value=files), patch(
         ["ls"],
         ["ls", "--json"],
         ["download", "-o", "-", "test.dat", "more.dat"],
+        ["diff", "test-workflow.1", "test-workflow.2"],
         ["--help"],
     ],
 )
 def test_cli_exits_quietly_when_output_reader_goes_away(client_config, args):
     """Test that ``reana-client ... | head`` ends quietly."""
-    if args[0] != "--help":
+    if args[0] == "diff":
+        args += ["-t", "000000"]
+    elif args[0] != "--help":
         args += ["-t", "000000", "-w", "test-workflow.1"]
     env = {**os.environ, **client_config("https://localhost")}
     read_end, write_end = os.pipe()

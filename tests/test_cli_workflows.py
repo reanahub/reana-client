@@ -2771,7 +2771,7 @@ def test_workflow_diff_shows_sections_in_fixed_order(client_config):
             "workspace_listing": "Only in wf.1: code\n",
         },
     )
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
     headings = [line for line in result.output.splitlines() if line.startswith("==>")]
     assert headings == [
         "==> Differences in workflow inputs",
@@ -2806,8 +2806,55 @@ def test_workflow_diff_shows_empty_lines(client_config):
             "workspace_listing": "",
         },
     )
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
     assert "-a\n\n+b\n" in result.output
+
+
+@pytest.mark.parametrize(
+    "response, exit_code",
+    [
+        ({"reana_specification": {"inputs": []}, "workspace_listing": ""}, 0),
+        ({"reana_specification": {"inputs": ["-a", "+b"]}, "workspace_listing": ""}, 1),
+        (
+            {"reana_specification": {"inputs": []}, "workspace_listing": "Only in a\n"},
+            1,
+        ),
+    ],
+    ids=["identical", "specification", "workspace"],
+)
+def test_workflow_diff_exit_status_tells_whether_workflows_differ(
+    client_config, response, exit_code
+):
+    """``diff`` exits with 0 for identical workflows and 1 for differences."""
+    result = _run_diff(client_config, response)
+    assert result.exit_code == exit_code, result.output
+
+
+def test_workflow_diff_exits_with_2_on_server_errors(client_config):
+    """An error from the server exits with 2, as ``diff`` does on trouble."""
+    runner = CliRunner(env=client_config("localhost"))
+    with runner.isolation(), patch(
+        "reana_client.api.client.diff_workflows",
+        side_effect=Exception("Workflow wf.2 does not exist."),
+    ):
+        result = runner.invoke(cli, ["diff", "wf.1", "wf.2", "-t", "000000"])
+    assert result.exit_code == 2, result.output
+    assert "Workflow wf.2 does not exist." in result.output
+
+
+def test_workflow_diff_exits_with_2_without_server(tmp_path):
+    """A missing server, found before the command runs, also exits with 2."""
+    runner = CliRunner(env={"REANA_CLIENT_CONFIG": str(tmp_path / "reana-client.json")})
+    result = runner.invoke(cli, ["diff", "wf.1", "wf.2", "-t", "000000"])
+    assert result.exit_code == 2, result.output
+
+
+def test_workflow_diff_exits_with_2_for_a_missing_workflow_name(client_config):
+    """An empty workflow name, refused while parsing arguments, exits with 2."""
+    runner = CliRunner(env=client_config("localhost"))
+    result = runner.invoke(cli, ["diff", "", "wf.2", "-t", "000000"])
+    assert result.exit_code == 2, result.output
+    assert "Workflow name must be provided" in result.output
 
 
 def test_workflow_diff_separates_workspace_section(client_config, monkeypatch):
@@ -2828,3 +2875,24 @@ def test_workflow_diff_separates_workspace_section(client_config, monkeypatch):
         "==> Differences in workflow workspace\n"
         "Only in wf.1: code\n"
     )
+
+
+def test_workflow_diff_exits_with_2_for_retired_environment(client_config):
+    """The check of retired variables, made before ``diff`` runs, exits with 2."""
+    env = {**client_config("localhost"), "REANA_SERVER_URL": "https://old"}
+    result = CliRunner(env=env).invoke(cli, ["diff", "wf.1", "wf.2", "-t", "000"])
+    assert result.exit_code == 2, result.output
+    assert "REANA_SERVER_URL" in result.output
+    result = CliRunner(env=env).invoke(cli, ["list", "-t", "000"])
+    assert result.exit_code == 1, result.output
+
+
+def test_workflow_diff_exits_with_130_when_interrupted(client_config):
+    """An interrupted comparison exits with the status of SIGINT."""
+    runner = CliRunner(env=client_config("localhost"))
+    with runner.isolation(), patch(
+        "reana_client.api.client.diff_workflows", side_effect=KeyboardInterrupt
+    ):
+        result = runner.invoke(cli, ["diff", "wf.1", "wf.2", "-t", "000000"])
+    assert result.exit_code == 130, result.output
+    assert "Aborted!" in result.output

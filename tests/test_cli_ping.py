@@ -178,7 +178,8 @@ def test_commands_report_transport_failures(
         api_client.api = FailingOperations()
         with caplog.at_level("DEBUG"):
             result = runner.invoke(cli, arguments)
-    assert result.exit_code == 1
+    # As ``diff`` does, the command exits with 2 on errors.
+    assert result.exit_code == (2 if arguments[0] == "diff" else 1)
     connected = failure.startswith("no-data")
     assert (
         f"Could not connect to {server} (from saved login)" in result.output

@@ -23,6 +23,8 @@ from reana_client.cli.utils import (
     add_workflow_option,
     access_token_check,
     check_connection,
+    DifferencesFound,
+    DiffExitStatusCommand,
     display_formatted_output,
     error_message,
     exit_on_transport_error,
@@ -1575,7 +1577,7 @@ def workflow_delete(  # noqa: C901
             sys.exit(1)
 
 
-@workflow_management_group.command("diff")
+@workflow_management_group.command("diff", cls=DiffExitStatusCommand)
 @click.argument(
     "workflow_a",
     default=os.environ.get("REANA_WORKON", None),
@@ -1610,6 +1612,9 @@ def workflow_diff(
     workflow_b, which must be provided as arguments. The output will show the
     difference in workflow run parameters, the generated files, the logs, etc.
 
+    As ``diff`` does, the command exits with 0 when the workflows do not differ,
+    with 1 when they differ, and with 2 on errors.
+
     Examples:\n
     \t $ reana-client diff myanalysis.42 myotheranalysis.43\n
     \t $ reana-client diff myanalysis.42 myotheranalysis.43 --brief
@@ -1632,6 +1637,7 @@ def workflow_diff(
             else:
                 click.echo(line)
 
+    differ = False
     try:
         response = diff_workflows(
             workflow_a, workflow_b, brief, access_token, str(context_lines)
@@ -1639,6 +1645,7 @@ def workflow_diff(
         specification_diff = response.get("reana_specification")
         if specification_diff:
             nonempty_sections = {k: v for k, v in specification_diff.items() if v}
+            differ = bool(nonempty_sections)
             if not nonempty_sections:
                 display_message("No differences in REANA specifications.")
             # Show the sections alphabetically, with the workflow section last,
@@ -1656,6 +1663,7 @@ def workflow_diff(
                 print_color_diff(nonempty_sections[section])
         workspace_diff = response.get("workspace_listing")
         if workspace_diff:
+            differ = True
             if specification_diff:
                 display_message("")  # Separate the workspace section
             workspace_diff = workspace_diff.splitlines()
@@ -1674,6 +1682,8 @@ def workflow_diff(
             msg_type="error",
         )
         sys.exit(1)
+    if differ:
+        raise DifferencesFound()
 
 
 @click.group(help="Workspace interactive commands")

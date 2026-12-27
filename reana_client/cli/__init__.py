@@ -22,11 +22,10 @@ from reana_client.cli import (
     test,
     workflow,
 )
+from reana_client.cli.utils import DiffExitStatusCommand
+from reana_client.config import BROKEN_PIPE_EXIT_CODE
 from reana_client.utils import get_api_url
 from urllib3 import disable_warnings
-
-#: Exit status when the reader of the output goes away, as for SIGPIPE.
-BROKEN_PIPE_EXIT_CODE = 141
 
 
 class BrokenPipeGuard:
@@ -179,7 +178,9 @@ class ReanaCLI(click.Group):
                 check_retired_environment()
             except ValueError as error:
                 display_message(str(error), msg_type="error")
-                ctx.exit(1)
+                # Commands that exit like diff keep 1 for their differences.
+                command = self.get_command(ctx, arguments[0])
+                ctx.exit(2 if isinstance(command, DiffExitStatusCommand) else 1)
         with connection_scope():
             return super().invoke(ctx)
 

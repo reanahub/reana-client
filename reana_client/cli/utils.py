@@ -7,6 +7,7 @@
 # under the terms of the MIT License; see LICENSE file for more details.
 """Common click options."""
 
+import contextlib
 import functools
 import json
 import logging
@@ -33,6 +34,8 @@ from reana_client.auth.command_login import remember_login
 from reana_client.auth.oidc import AuthenticationError, get_access_token
 from reana_client.auth.storage import CredentialStoreError
 from reana_client.config import (
+    BROKEN_PIPE_EXIT_CODE,
+    INTERRUPTED_EXIT_CODE,
     ERROR_MESSAGES,
     NO_SERVER,
     RUN_STATUSES,
@@ -276,6 +279,57 @@ def exit_on_transport_error(error: requests.RequestException) -> NoReturn:
     """Report a transport failure consistently across commands and exit."""
     display_message(transport_error_message(error), msg_type="error")
     sys.exit(1)
+
+
+class DifferencesFound(Exception):
+    """Raised by a command of :class:`DiffExitStatusCommand` that found differences."""
+
+
+@contextlib.contextmanager
+def _exit_like_diff():
+    """Exit with 1 for :class:`DifferencesFound` and with 2 for errors.
+
+    A closed output pipe keeps its exit status, and an interruption exits
+    with the status of SIGINT, as neither tells whether there are
+    differences.
+    """
+    try:
+        yield
+    except DifferencesFound:
+        sys.exit(1)
+    except KeyboardInterrupt:
+        click.echo("Aborted!", err=True)
+        sys.exit(INTERRUPTED_EXIT_CODE)
+    except SystemExit as error:
+        if error.code not in (0, None, BROKEN_PIPE_EXIT_CODE):
+            sys.exit(2)
+        raise
+    except click.exceptions.Exit as error:
+        if error.exit_code != 0:
+            error.exit_code = 2
+        raise
+    except click.ClickException as error:
+        error.exit_code = 2
+        raise
+
+
+class DiffExitStatusCommand(click.Command):
+    """Command that exits like ``diff`` and ``cmp``.
+
+    The command exits with 0 when it finds no differences, with 1 when it
+    raises :class:`DifferencesFound`, and with 2 on any error, including the
+    errors found while parsing its arguments.
+    """
+
+    def make_context(self, *args, **kwargs):
+        """Parse the arguments, exiting with 2 on errors."""
+        with _exit_like_diff():
+            return super().make_context(*args, **kwargs)
+
+    def invoke(self, ctx):
+        """Run the command, exiting with 1 for differences and 2 on errors."""
+        with _exit_like_diff():
+            return super().invoke(ctx)
 
 
 def check_connection(func):

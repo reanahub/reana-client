@@ -107,12 +107,14 @@ def test_cwl_runner_prints_the_final_output(
     client_config, monkeypatch, tmp_path, statuses, engine_logs
 ):
     """Print the final output of the workflow engine logs unchanged."""
-    result, _ = _run_cwl_runner(
+    result, get_workflow_logs = _run_cwl_runner(
         client_config, monkeypatch, tmp_path, statuses, engine_logs
     )
 
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout.splitlines()[-1]) == OUTPUT
+    # Each poll asks for the logs of one job at most.
+    assert all(call[1].get("size") == 1 for call in get_workflow_logs.call_args_list)
 
 
 @pytest.mark.parametrize(

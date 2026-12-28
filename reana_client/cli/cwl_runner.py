@@ -395,7 +395,8 @@ def cwl_runner(ctx, quiet, outdir, basedir, processfile, jobfile, access_token):
             sleep(1)
             logging.error("Polling workflow logs")
             status = get_workflow_status(workflow_id, access_token).get("status")
-            response = get_workflow_logs(workflow_id, access_token)
+            # Only the engine logs are needed; the job logs are paginated.
+            response = get_workflow_logs(workflow_id, access_token, size=1)
             logs = response["logs"]["workflow_logs"] or ""
             if logs != first_logs:
                 logging.error(logs[len(first_logs) :])

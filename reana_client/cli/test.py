@@ -138,11 +138,10 @@ def test(ctx, workflow, test_files, access_token):
 
     if not test_files:
         reana_specification = get_workflow_specification(workflow, access_token)
-        try:
-            test_files = reana_specification["specification"]["tests"]["files"]
-        except KeyError as e:
-            logging.debug(traceback.format_exc())
-            logging.debug(str(e))
+        # Sections and fields missing from the reply may come back as None.
+        specification = reana_specification.get("specification") or {}
+        test_files = (specification.get("tests") or {}).get("files")
+        if test_files is None:
             display_message(
                 "No test files specified in reana.yaml and no -n option provided.",
                 msg_type="error",

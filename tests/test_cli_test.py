@@ -154,27 +154,54 @@ def test_test_workflow_deleted(mock_get_workflow_status, client_config):
         assert result.exit_code == 1
 
 
+@pytest.mark.parametrize(
+    "tests_section",
+    [
+        {},
+        {"tests": None},
+        {"tests": {}},
+        {"tests": {"files": None}},
+    ],
+)
 @patch(
     "reana_client.cli.test.get_workflow_status",
     return_value={"status": "finished", "name": "myanalysis"},
 )
-@patch(
-    "reana_client.cli.test.get_workflow_specification",
-    return_value={"specification": {"inputs": {"directories": ["data"]}}},
-)
-def test_test_no_test_files(
-    mock_get_workflow_status, mock_get_workflow_specification, client_config
-):
+def test_test_no_test_files(mock_get_workflow_status, tests_section, client_config):
     """Test test command when no test files are specified."""
     env = client_config("localhost")
     runner = CliRunner(env=env)
-    with runner.isolation():
+    specification = {"inputs": {"directories": ["data"]}, **tests_section}
+    with patch(
+        "reana_client.cli.test.get_workflow_specification",
+        return_value={"specification": specification},
+    ), runner.isolation():
         result = runner.invoke(cli, ["test", "-w", "myanalysis", "-t", "000000"])
         assert (
             "No test files specified in reana.yaml and no -n option provided."
             in result.output
         )
         assert result.exit_code == 1
+
+
+@patch(
+    "reana_client.cli.test.get_workflow_status",
+    return_value={"status": "finished", "name": "myanalysis"},
+)
+@patch(
+    "reana_client.cli.test.get_workflow_specification",
+    return_value={"specification": {"tests": {"files": []}}},
+)
+def test_test_empty_test_file_list(
+    mock_get_workflow_specification, mock_get_workflow_status, client_config
+):
+    """Test test command when reana.yaml lists no test files."""
+    env = client_config("localhost")
+    runner = CliRunner(env=env)
+    with runner.isolation():
+        result = runner.invoke(cli, ["test", "-w", "myanalysis", "-t", "000000"])
+        assert "0 passed" in result.output
+        assert result.exit_code == 0
 
 
 @patch(

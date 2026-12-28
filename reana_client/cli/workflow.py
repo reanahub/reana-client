@@ -1210,7 +1210,7 @@ def workflow_stop(ctx, workflow, force_stop, access_token):  # noqa: D301
 
     if not force_stop:
         display_message(
-            "Graceful stop not implement yet. If you really want to "
+            "Graceful stop not implemented yet. If you really want to "
             "stop your workflow without waiting for jobs to finish"
             " use: --force option",
             msg_type="error",

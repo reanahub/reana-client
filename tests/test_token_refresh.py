@@ -205,13 +205,18 @@ def run_cwl(tmp_path, monkeypatch):
             Mock(return_value=({"workflow_name": "cwl", "workflow_id": "1"}, {})),
         )
         monkeypatch.setattr(module + "sleep", fake.sleep)
+        # The workflow runs until the engine reports its final output.
+        fake.statuses = ["running"]
 
         def logs():
             if fake.elapsed < 1000:
                 return {"logs": {"workflow_logs": "..."}}
             return {
                 "logs": {
-                    "workflow_logs": "FinalOutput{}FinalOutput Final process status"
+                    "workflow_logs": (
+                        "FinalOutput{}FinalOutput\n"
+                        "INFO Final process status is success\n"
+                    )
                 }
             }
 

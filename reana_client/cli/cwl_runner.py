@@ -221,6 +221,67 @@ def _create_cwl_workflow(processfile, jobfile, basedir, access_token):
     return response, job
 
 
+WORKFLOW_ENDED_STATUSES = ("finished", "failed", "stopped", "deleted")
+"""Terminal workflow statuses."""
+
+POLLS_AFTER_WORKFLOW_END = 10
+"""Number of times to read the engine logs again after the workflow ended."""
+
+
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
+"""Colour codes that the engine adds to its log messages."""
+
+ENGINE_FINAL_STATUS = re.compile(
+    r"^(?:.* \| (?:INFO|WARNING|ERROR) \| |(?:\[[^]]*\] )?(?:INFO|WARNING|ERROR) )"
+    r"Final process status is (\w+)\s*$",
+    re.MULTILINE,
+)
+"""Line in which the CWL engine logs its final process status.
+
+The engine logs a successful status as information and any other status as a
+warning, either with its own format or with that of ``cwltool``.
+"""
+
+
+def _engine_final_status(logs):
+    """Return the final process status that the CWL engine logged, if any.
+
+    Only whole log lines count, so that the same words in the final output of
+    the workflow are not taken for the status.
+    """
+    statuses = ENGINE_FINAL_STATUS.findall(ANSI_ESCAPE.sub("", logs))
+    return statuses[-1] if statuses else None
+
+
+def _final_output(status, logs):
+    """Return the final output of a CWL workflow, or log why there is none.
+
+    :param status: the last status of the workflow.
+    :param logs: the engine logs of the workflow.
+    :returns: the final output as a JSON string, or ``None`` if the workflow
+        did not succeed or its final output is missing.
+    """
+    if status in ("failed", "stopped", "deleted"):
+        logging.error(f"Workflow execution failed (workflow status: {status}).")
+        return None
+    final_status = _engine_final_status(logs)
+    if final_status not in (None, "success"):
+        logging.error(
+            f"Workflow execution failed (final process status: {final_status})."
+        )
+        return None
+    final_output = re.search(r"FinalOutput([\s\S]*?)FinalOutput", logs)
+    if not final_output:
+        if status == "finished":
+            logging.error(
+                "The workflow finished, but its CWL output could not be retrieved."
+            )
+        else:
+            logging.error("Workflow execution failed")
+        return None
+    return final_output.group(1)
+
+
 class CWLRunnerCommand(click.Command):
     """Command that keeps one server and one saved login for its whole run."""
 
@@ -260,6 +321,7 @@ def cwl_runner(ctx, quiet, outdir, basedir, processfile, jobfile, access_token):
     from reana_client.utils import get_api_url
     from reana_client.api.client import (
         get_workflow_logs,
+        get_workflow_status,
         start_workflow,
     )
 
@@ -294,9 +356,11 @@ def cwl_runner(ctx, quiet, outdir, basedir, processfile, jobfile, access_token):
         logging.error(response)
 
         first_logs = ""
+        polls_after_end = 0
         while True:
             sleep(1)
             logging.error("Polling workflow logs")
+            status = get_workflow_status(workflow_id, access_token).get("status")
             response = get_workflow_logs(workflow_id, access_token)
             logs = response["logs"]["workflow_logs"] or ""
             if logs != first_logs:
@@ -304,23 +368,19 @@ def cwl_runner(ctx, quiet, outdir, basedir, processfile, jobfile, access_token):
                 first_logs = logs
 
             if (
-                "Final process status" in logs
+                _engine_final_status(logs)
                 or "Traceback (most recent call last)" in logs
             ):
-                # click.echo(response['status'])
                 break
-        try:
-            out = (
-                re.search(r"FinalOutput[\s\S]*?FinalOutput", logs)
-                .group()
-                .replace("FinalOutput", "")
-            )
-            json_output = out
-        except AttributeError:
-            logging.error("Workflow execution failed")
-            sys.exit(1)
-        except Exception:
-            logging.error(traceback.format_exc())
+            if status in WORKFLOW_ENDED_STATUSES:
+                # The workflow controller stores the engine logs shortly after
+                # the status, so keep reading them for a little while.
+                if polls_after_end == POLLS_AFTER_WORKFLOW_END:
+                    break
+                polls_after_end += 1
+
+        json_output = _final_output(status, logs)
+        if json_output is None:
             sys.exit(1)
         sys.stdout.write(json_output)
         sys.stdout.write("\n")

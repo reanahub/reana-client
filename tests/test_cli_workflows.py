@@ -3188,3 +3188,26 @@ def test_workflow_diff_shows_no_workspace_section_when_not_compared(
     assert result.exit_code == 2, result.output
     assert result.stdout == "==> Differences in workflow inputs\n-a\n+b\n"
     assert expected in result.stderr
+
+
+@pytest.mark.parametrize(
+    "filter_, steps, chosen_filters",
+    [
+        ("STEP=fitdata", ["fitdata"], {}),
+        ("Compute_Backend=KUBERNETES", [], {"compute_backend": "Kubernetes"}),
+        ("Status=finished", [], {"status": "finished"}),
+    ],
+)
+def test_logs_filter_keys_are_case_insensitive(
+    client_config, streams_runner, filter_, steps, chosen_filters
+):
+    """Accept logs filter keys written in any case."""
+    runner = streams_runner(env=client_config("localhost"))
+    with patch("reana_client.cli.workflow.retrieve_workflow_logs") as retrieve:
+        result = runner.invoke(
+            cli, ["logs", "-t", "000000", "-w", "myanalysis", "--filter", filter_]
+        )
+
+    assert result.exit_code == 0, result.output
+    # Arguments: workflow, token, JSON, filters, steps, chosen filters, ...
+    assert retrieve.call_args.args[4:6] == (steps, chosen_filters)

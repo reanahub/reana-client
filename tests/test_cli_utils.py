@@ -881,10 +881,85 @@ def test_follow_workflow_logs_of_the_step(monkeypatch, capsys):
     assert capsys.readouterr().out == "fit 2\n"
     assert [t for _, t in msgs] == ["info"]
 
-    with pytest.raises(Exception, match="Step data not found: missing"):
+
+def test_follow_workflow_logs_of_a_step_without_job(monkeypatch, capsys):
+    """Stop with an error, and without polling again, when the step has no job."""
+    msgs = []
+    monkeypatch.setattr(
+        cli_utils, "display_message", lambda msg, t=None: msgs.append((msg, t))
+    )
+    reply = _logs_reply([_job(id="1", job_name="fit", status="running", logs="")])
+    reply["live_logs_enabled"] = True
+    get_logs = Mock(return_value=reply)
+    monkeypatch.setattr("reana_client.api.client.get_workflow_logs", get_logs)
+    monkeypatch.setattr(
+        cli_utils.time, "sleep", Mock(side_effect=AssertionError("kept following"))
+    )
+
+    with pytest.raises(SystemExit) as e:
         cli_utils.follow_workflow_logs(
             "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=["missing"]
         )
+    assert e.value.code == 1
+    assert capsys.readouterr().out == ""
+    assert msgs == [
+        (
+            "No job was found for step missing. Check the step name, "
+            "or try again once the step has started.",
+            "error",
+        )
+    ]
+    assert get_logs.call_count == 1
+
+
+def test_follow_workflow_logs_of_a_step_without_logs_yet(monkeypatch, capsys):
+    """Keep following a job of the step that has not produced logs yet."""
+    msgs = []
+    monkeypatch.setattr(
+        cli_utils, "display_message", lambda msg, t=None: msgs.append((msg, t))
+    )
+    replies = []
+    for status, logs in (("running", None), ("running", ""), ("finished", "done\n")):
+        reply = _logs_reply([_job(id="1", job_name="fit", status=status, logs=logs)])
+        reply["live_logs_enabled"] = True
+        replies.append(reply)
+    monkeypatch.setattr(
+        "reana_client.api.client.get_workflow_logs", Mock(side_effect=replies)
+    )
+    monkeypatch.setattr(cli_utils.time, "sleep", Mock())
+
+    cli_utils.follow_workflow_logs(
+        "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=["fit"]
+    )
+    assert capsys.readouterr().out == "done\n"
+    assert [t for _, t in msgs] == ["info"]
+
+
+def test_follow_workflow_logs_of_the_first_step(monkeypatch, capsys):
+    """Warn about additional steps and follow the first one."""
+    msgs = []
+    monkeypatch.setattr(
+        cli_utils, "display_message", lambda msg, t=None: msgs.append((msg, t))
+    )
+    reply = _logs_reply(
+        [
+            _job(id="1", job_name="fit", status="finished", logs="fit\n"),
+            _job(id="2", job_name="report", status="finished", logs="report\n"),
+        ]
+    )
+    reply["live_logs_enabled"] = True
+    get_logs = Mock(return_value=reply)
+    monkeypatch.setattr("reana_client.api.client.get_workflow_logs", get_logs)
+
+    cli_utils.follow_workflow_logs(
+        "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=["fit", "report"]
+    )
+    assert capsys.readouterr().out == "fit\n"
+    assert msgs[0] == (
+        "Only one step can be followed at a time, ignoring additional steps.",
+        "warning",
+    )
+    assert get_logs.call_args.kwargs["steps"] == ["fit"]
 
 
 def test_follow_workflow_logs_prints_new_output_as_it_is(monkeypatch, capsys):
@@ -925,7 +1000,9 @@ def test_follow_workflow_logs_prints_new_output_as_it_is(monkeypatch, capsys):
     assert [t for _, t in msgs] == ["info"]
 
 
-def test_follow_workflow_logs_live_logs_disabled(monkeypatch):
+@pytest.mark.parametrize("steps", [[], ["missing"]])
+def test_follow_workflow_logs_live_logs_disabled(monkeypatch, steps):
+    """Stop with an error when live logs are disabled, also for unknown steps."""
     msgs = []
 
     monkeypatch.setattr(
@@ -935,11 +1012,18 @@ def test_follow_workflow_logs_live_logs_disabled(monkeypatch):
         "reana_client.api.client.get_workflow_logs",
         lambda *a, **k: _logs_reply([]),
     )
-    # should return early
-    cli_utils.follow_workflow_logs(
-        "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=[]
-    )
-    assert any(t == "error" and "Live logs are not enabled" in m for m, t in msgs)
+    with pytest.raises(SystemExit) as e:
+        cli_utils.follow_workflow_logs(
+            "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=steps
+        )
+    assert e.value.code == 1
+    assert msgs == [
+        (
+            "Live logs are not enabled. "
+            "Please rerun the command without the --follow flag.",
+            "error",
+        )
+    ]
 
 
 def test_log_command_params_redacts_the_access_token(caplog):

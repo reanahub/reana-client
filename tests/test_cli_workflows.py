@@ -1934,7 +1934,7 @@ more job logs
 """
 
 
-def test_follow_live_logs_disabled(client_config):
+def test_follow_live_logs_disabled(client_config, streams_runner):
     """Test follow job logs when live logs are disabled."""
     logs = {
         "workflow_logs": "",
@@ -1965,7 +1965,7 @@ def test_follow_live_logs_disabled(client_config):
     mock_http_response = Mock()
     mock_http_response.status_code = 200
     reana_token = "000000"
-    runner = CliRunner(env=env)
+    runner = streams_runner(env=env)
 
     mock_http_client, mock_result = Mock(), Mock()
     mock_result.result.side_effect = [
@@ -1997,12 +1997,62 @@ def test_follow_live_logs_disabled(client_config):
                     "step=hello1",
                 ],
             )
-            assert result.exit_code == 0
-            assert (
-                result.output
-                == """Error: Live logs are not enabled, please rerun the command without the --follow flag.
-"""
+            assert result.exit_code == 1
+            assert result.stdout == ""
+            assert result.stderr == (
+                "Error: Live logs are not enabled. "
+                "Please rerun the command without the --follow flag.\n"
             )
+
+
+def test_follow_logs_of_a_step_without_job(client_config, streams_runner):
+    """Test following the logs of a step that has no job."""
+    response = {
+        "logs": {"workflow_logs": "", "job_logs": []},
+        "live_logs_enabled": True,
+        "user": "00000000-0000-0000-0000-000000000000",
+        "workflow_id": "26a55924-83c9-493b-841b-8fd7629e25c9",
+        "workflow_name": "helloworld-serial-kubernetes0.3",
+    }
+    mock_http_response = Mock()
+    mock_http_response.status_code = 200
+    mock_http_client, mock_result = Mock(), Mock()
+    mock_result.result.return_value = (response, mock_http_response)
+    mock_http_client.request.return_value = mock_result
+    runner = streams_runner(env=client_config("localhost"))
+    with runner.isolation():
+        with patch(
+            "reana_client.api.client.current_rs_api_client",
+            BaseAPIClient(
+                "reana-server",
+                http_client=mock_http_client,
+                server_url="https://localhost",
+            )._client,
+        ), patch(
+            "reana_client.cli.utils.time.sleep",
+            side_effect=AssertionError("kept following"),
+        ) as sleep:
+            result = runner.invoke(
+                cli,
+                [
+                    "logs",
+                    "-t",
+                    "000000",
+                    "--follow",
+                    "-w",
+                    "helloworld-serial-kubernetes0.3",
+                    "--filter",
+                    "step=hello9",
+                ],
+            )
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == (
+        "Error: No job was found for step hello9. Check the step name, "
+        "or try again once the step has started.\n"
+    )
+    assert mock_http_client.request.call_count == 1
+    sleep.assert_not_called()
 
 
 @patch("reana_client.cli.workflow.workflow_create")

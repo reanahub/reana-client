@@ -765,10 +765,10 @@ def follow_workflow_logs(
         )
         if response.get("live_logs_enabled", False) is False:
             display_message(
-                "Live logs are not enabled, please rerun the command without the --follow flag.",
+                "Live logs are not enabled. Please rerun the command without the --follow flag.",
                 "error",
             )
-            return
+            sys.exit(1)
 
         workflow_logs = response["logs"]
 
@@ -776,7 +776,12 @@ def follow_workflow_logs(
             # Jobs come in creation order, so the last one is the latest attempt.
             jobs = [job for job in workflow_logs["job_logs"] if job["job_name"] == step]
             if not jobs:
-                raise Exception(f"Step data not found: {step}")
+                display_message(
+                    f"No job was found for step {step}. Check the step name, "
+                    "or try again once the step has started.",
+                    "error",
+                )
+                sys.exit(1)
             job = jobs[-1]
             if job["id"] != previous_job_id:
                 previous_logs = ""

@@ -34,6 +34,7 @@ from reana_client.cli.utils import (
     key_value_to_dict,
     log_command_params,
     parse_filter_parameters,
+    parse_format_parameters,
     requires_environments,
     retrieve_workflow_logs,
     SpecificationPath,
@@ -42,6 +43,7 @@ from reana_client.cli.utils import (
     get_run_number_major_key,
     format_run_number_label,
     format_run_label_list,
+    validate_format_columns,
 )
 from reana_client.config import (
     RUN_STATUSES,
@@ -912,7 +914,13 @@ def workflow_status(  # noqa: C901
             duration = get_workflow_duration(workflow_response)
             data[-1] += [duration if output_format == JSON else duration or "-"]
 
-        display_formatted_output(data, headers, _format, output_format)
+        # Columns shown only when the workflow has their values.
+        optional_columns = ["started", "ended", "progress"]
+        if verbose:
+            optional_columns.append("command")
+        display_formatted_output(
+            data, headers, _format, output_format, optional_columns
+        )
 
     except requests.RequestException:
         raise
@@ -2098,8 +2106,10 @@ def share_workflow_status(
         sys.exit(1)
 
     shared_with = sharing_status.get("shared_with", [])
+    headers = ["user_email", "valid_until"]
+    if format_:
+        validate_format_columns(parse_format_parameters(format_), headers)
     if shared_with:
-        headers = ["user_email", "valid_until"]
         if output_format == JSON:
             data = [
                 [entry["user_email"], entry["valid_until"]] for entry in shared_with

@@ -420,9 +420,10 @@ def parse_format_parameters(_format):
         return parsed_filters
     except ValueError as e:
         display_message(
-            "Wrong filter format \n{0}".format(e.message),
+            "Wrong filter format \n{0}".format(e),
             msg_type="error",
         )
+        sys.exit(1)
 
 
 def parse_filter_parameters(filters, filter_names) -> Tuple[List[str], str]:
@@ -466,32 +467,66 @@ def parse_filter_parameters(filters, filter_names) -> Tuple[List[str], str]:
         return status_filters, search_filters
     except ValueError as e:
         display_message(
-            "Wrong filter format \n{0}".format(e.message),
+            "Wrong filter format \n{0}".format(e),
             msg_type="error",
         )
+        sys.exit(1)
+
+
+def validate_format_columns(parsed_filters, columns):
+    """Exit with an error if a format filter names an unknown column.
+
+    :param parsed_filters: format filters from ``parse_format_parameters``.
+    :param columns: the columns that the command can show.
+    """
+    for filter_ in parsed_filters:
+        if filter_["column_name"] not in columns:
+            display_message(
+                "Format column '{}' is not valid.\n"
+                "Available columns are '{}'.".format(
+                    filter_["column_name"], "' '".join(sorted(columns))
+                ),
+                msg_type="error",
+            )
+            sys.exit(1)
+
+
+def _cell_matches(cell, expected):
+    """Return whether a cell has the value that a format filter expects."""
+    if isinstance(cell, list):
+        cell = ", ".join(map(str, cell)) if cell else None
+    elif isinstance(cell, bool):
+        cell = json.dumps(cell)
+    return cell is not None and str(cell) == expected
 
 
 def format_data(parsed_filters, headers, tablib_data):
-    """Return filtered data."""
-    parsed_filters = [i for i in parsed_filters if i["column_name"] in headers]
-    column_headers = [i["column_name"] for i in parsed_filters] or None
-    tablib_data = tablib_data.subset(rows=None, cols=column_headers)
-    tablib_data = json.loads(tablib_data.export("json")) if tablib_data else []
-    filtered_data = list(tablib_data)
-    for item in filtered_data:
-        for filter_ in parsed_filters:
-            expected = filter_["column_value"]
-            if expected is None:
-                continue
-            cell = item[filter_["column_name"]]
-            if isinstance(cell, list):
-                cell = ", ".join(map(str, cell)) if cell else None
-            elif isinstance(cell, bool):
-                cell = json.dumps(cell)
-            if cell is None or str(cell) != expected:
-                tablib_data.remove(item)
-                break
-    return tablib_data, column_headers or []
+    """Return the selected columns of the rows that match the format filters.
+
+    Each column is selected once, in the order of its first mention. A column
+    missing from the headers is not selected, and a filter on it matches no
+    row.
+
+    :returns: the selected rows, as dictionaries, and the selected columns.
+    """
+    columns = []
+    for filter_ in parsed_filters:
+        column = filter_["column_name"]
+        if column in headers and column not in columns:
+            columns.append(column)
+    conditions = [
+        filter_ for filter_ in parsed_filters if filter_["column_value"] is not None
+    ]
+    selected_rows = [
+        {column: row[column] for column in columns}
+        for row in tablib_data.dict
+        if all(
+            condition["column_name"] in headers
+            and _cell_matches(row[condition["column_name"]], condition["column_value"])
+            for condition in conditions
+        )
+    ]
+    return selected_rows, columns
 
 
 def display_formatted_output(
@@ -499,29 +534,37 @@ def display_formatted_output(
     headers: List[str],
     _format: Tuple[str],
     output_format: Optional[str],
+    optional_columns: Iterable[str] = (),
 ) -> None:
-    """Format and display output data."""
+    """Format and display output data.
+
+    :param optional_columns: columns that the command shows only when the
+        data has them; selecting such a column is valid even when it is
+        missing from ``headers``.
+    """
     tablib_data = tablib.Dataset()
     tablib_data.headers = headers
 
     for row in data:
         tablib_data.append(row=row, tags=row)
 
-    if _format:
-        parsed_format_filters = parse_format_parameters(_format)
-        tablib_data, filtered_headers = format_data(
-            parsed_format_filters, headers, tablib_data
-        )
+    parsed_format_filters = parse_format_parameters(_format) if _format else []
+    if parsed_format_filters:
+        known_columns = list(headers) + [
+            column for column in optional_columns if column not in headers
+        ]
+        validate_format_columns(parsed_format_filters, known_columns)
+        rows, columns = format_data(parsed_format_filters, headers, tablib_data)
         if output_format == JSON:
-            display_json(tablib_data)
-        else:
-            tablib_data = [list(item.values()) for item in tablib_data]
-            click_table_printer(filtered_headers, filtered_headers, tablib_data)
+            display_json(rows)
+        elif columns:
+            rows = [list(row.values()) for row in rows]
+            click_table_printer(columns, columns, rows)
     else:
         if output_format == JSON:
             display_json(tablib_data.dict)
         else:
-            click_table_printer(headers, _format, data)
+            click_table_printer(headers, [], data)
 
 
 def format_session_uri(reana_server_url, path, session_secret=None):

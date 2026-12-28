@@ -3190,6 +3190,181 @@ def test_workflow_diff_shows_no_workspace_section_when_not_compared(
     assert expected in result.stderr
 
 
+LIST_RESPONSE = {
+    "items": [
+        {
+            "status": status,
+            "created": "2018-06-13T09:47:35.66097",
+            "user": "00000000-0000-0000-0000-000000000000",
+            "name": f"mytest.{number}",
+            "id": f"256b25f4-4cfb-4684-b7a8-73872ef455a{number}",
+            "size": {"raw": 0, "human_readable": "0 Bytes"},
+        }
+        for number, status in [(1, "running"), (2, "failed")]
+    ]
+}
+
+
+def _list(streams_runner, client_config, *options):
+    """Run ``list`` against two workflows and return the result."""
+    runner = streams_runner(env=client_config("localhost"))
+    with patch(
+        "reana_client.api.client.current_rs_api_client",
+        make_mock_api_client("reana-server")(LIST_RESPONSE, Mock(status_code=200)),
+    ):
+        return runner.invoke(cli, ["list", "-t", "000000", *options])
+
+
+def test_format_columns_are_case_insensitive(client_config, streams_runner):
+    """Select and filter format columns written in any case, each once."""
+    result = _list(
+        streams_runner, client_config, "--json", "--format", "NAME,Status=failed,name"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == [{"name": "mytest", "status": "failed"}]
+
+
+@pytest.mark.parametrize(
+    "columns, expected",
+    [
+        ("NAME,name=mytest", [{"name": "mytest"}, {"name": "mytest"}]),
+        ("status=running,STATUS=failed", []),
+    ],
+)
+def test_repeated_format_column_keeps_every_row_filter(
+    client_config, streams_runner, columns, expected
+):
+    """Apply every row filter of a column repeated in another case."""
+    result = _list(streams_runner, client_config, "--json", "--format", columns)
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == expected
+
+
+def test_repeated_format_column_is_shown_once(client_config, streams_runner):
+    """Show a column repeated in another case once in the table."""
+    result = _list(streams_runner, client_config, "--format", "NAME,name")
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.split() == ["NAME", "mytest", "mytest"]
+
+
+@pytest.mark.parametrize("columns", ["nmae", "name,nmae", "size"])
+@pytest.mark.parametrize("options", [[], ["--json"]], ids=["table", "json"])
+def test_unknown_format_column_is_refused(
+    client_config, streams_runner, columns, options
+):
+    """Refuse a column that the command does not show with these options."""
+    result = _list(streams_runner, client_config, *options, "--format", columns)
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    column = "size" if columns == "size" else "nmae"
+    assert f"Format column '{column}' is not valid." in result.stderr
+
+
+def test_format_parse_error_exits(client_config, streams_runner):
+    """Report a format that cannot be parsed once and exit."""
+    result = _list(streams_runner, client_config, "--format", 'name="x')
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.count("No closing quotation") == 1
+
+
+STATUS_WITHOUT_PROGRESS = {
+    "name": "mytest.1",
+    "created": "2026-12-23T00:00:00",
+    "status": "created",
+    "progress": {"current_command": None},
+}
+
+
+def _status(streams_runner, client_config, *options):
+    """Run ``status`` for a workflow without progress and return the result."""
+    runner = streams_runner(env=client_config("localhost"))
+    with patch(
+        "reana_client.api.client.get_workflow_status",
+        return_value=STATUS_WITHOUT_PROGRESS,
+    ):
+        return runner.invoke(
+            cli, ["status", "-t", "000000", "-w", "mytest.1", *options]
+        )
+
+
+@pytest.mark.parametrize(
+    "columns, expected",
+    [
+        ("name,progress", [{"name": "mytest"}]),
+        ("progress", [{}]),
+        ("progress=1/2", []),
+        ("name,progress=1/2", []),
+        ("NAME,Progress", [{"name": "mytest"}]),
+    ],
+)
+def test_status_format_with_absent_optional_column(
+    client_config, streams_runner, columns, expected
+):
+    """Skip an optional column without value, but match no filter on it."""
+    result = _status(streams_runner, client_config, "--json", "--format", columns)
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == expected
+
+
+@pytest.mark.parametrize(
+    "columns, expected", [("name,progress", ["NAME", "mytest"]), ("progress", [])]
+)
+def test_status_table_with_absent_optional_column(
+    client_config, streams_runner, columns, expected
+):
+    """Print only the columns that have values, or nothing at all."""
+    result = _status(streams_runner, client_config, "--format", columns)
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.split() == expected
+
+
+@pytest.mark.parametrize(
+    "options, exit_code", [([], 1), (["-v"], 0)], ids=["plain", "verbose"]
+)
+def test_status_format_command_needs_verbose(
+    client_config, streams_runner, options, exit_code
+):
+    """Accept the command column only with the verbose option."""
+    result = _status(
+        streams_runner, client_config, *options, "--json", "--format", "command"
+    )
+
+    assert result.exit_code == exit_code, result.output
+    if exit_code:
+        assert "Format column 'command' is not valid." in result.stderr
+    else:
+        assert json.loads(result.stdout) == [{}]
+
+
+@pytest.mark.parametrize("columns", ["nmae", "user_email,nmae"])
+def test_share_status_refuses_unknown_format_column_without_shares(
+    client_config, streams_runner, columns
+):
+    """Refuse an unknown column even when the workflow is not shared."""
+    runner = streams_runner(env=client_config("localhost"))
+    with patch(
+        "reana_client.api.client.current_rs_api_client",
+        make_mock_api_client("reana-server")(
+            {"workflow_id": "1", "workflow_name": "test"}, Mock(status_code=200)
+        ),
+    ):
+        result = runner.invoke(
+            cli, ["share-status", "-t", "000000", "-w", "test.1", "--format", columns]
+        )
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "Format column 'nmae' is not valid." in result.stderr
+
+
 @pytest.mark.parametrize(
     "filter_, steps, chosen_filters",
     [

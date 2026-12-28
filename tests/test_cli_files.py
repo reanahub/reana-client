@@ -1212,3 +1212,34 @@ def test_is_safe_download_file_name_windows_rules(monkeypatch):
         "results\\..\\x",
     ):
         assert not utils.is_safe_download_file_name(unsafe_name)
+
+
+@pytest.mark.parametrize(
+    "columns, exit_code", [("NAME", 0), ("nmae", 1)], ids=["upper-case", "unknown"]
+)
+def test_list_files_format_columns(client_config, columns, exit_code):
+    """Accept format columns in any case and refuse unknown ones."""
+    response = {
+        "items": [
+            {
+                "last-modified": "2026-12-23T00:00:00Z",
+                "name": "data.txt",
+                "size": {"raw": 4, "human_readable": "4 Bytes"},
+            }
+        ]
+    }
+    runner = CliRunner(env=client_config("localhost"))
+    with patch(
+        "reana_client.api.client.current_rs_api_client",
+        make_mock_api_client("reana-server")(response, Mock(status_code=200)),
+    ):
+        result = runner.invoke(
+            cli,
+            ["ls", "-t", "000000", "-w", "myanalysis", "--json", "--format", columns],
+        )
+
+    assert result.exit_code == exit_code, result.output
+    if exit_code == 0:
+        assert json.loads(result.output) == [{"name": "data.txt"}]
+    else:
+        assert "Format column 'nmae' is not valid." in result.output

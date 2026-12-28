@@ -115,6 +115,72 @@ def test_cwl_runner_prints_the_final_output(
     assert json.loads(result.stdout.splitlines()[-1]) == OUTPUT
 
 
+@pytest.mark.parametrize(
+    "output",
+    [
+        {"path": "/tmp/FinalOutput.txt"},
+        {"text": "FinalOutput"},
+        {"text": "FinalOutput{}FinalOutput"},
+    ],
+    ids=["file-name", "word", "markers"],
+)
+def test_cwl_runner_prints_a_final_output_containing_the_marker(
+    client_config, monkeypatch, tmp_path, output
+):
+    """Print the whole final output, even if it contains the marker."""
+    engine_logs = (
+        "FinalOutput is coming\n"
+        f"FinalOutput{json.dumps(output)}FinalOutput\n"
+        "INFO Final process status is success\n"
+    )
+    result, _ = _run_cwl_runner(
+        client_config, monkeypatch, tmp_path, ["running"], [engine_logs]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout.splitlines()[-1]) == output
+
+
+@pytest.mark.parametrize(
+    ("engine_logs", "exit_code"),
+    [
+        (
+            "running workflow on context: "
+            "{'workflow_parameters': {'text': 'FinalOutput{}FinalOutput'}}\n"
+            f"FinalOutput{json.dumps(OUTPUT)}FinalOutput\n"
+            "INFO Final process status is success\n",
+            0,
+        ),
+        (
+            "2026-12-28 21:28:55,214 | reana-workflow-engine-cwl | MainThread"
+            f" | INFO | FinalOutput{json.dumps(OUTPUT)}FinalOutput\n"
+            "2026-12-28 21:28:55,214 | cwltool | MainThread | INFO | "
+            "Final process status is success\n",
+            0,
+        ),
+        (
+            'FinalOutput{"text": "FinalOutput{}FinalOutput"}\n'
+            "INFO Final process status is success\n",
+            1,
+        ),
+    ],
+    ids=["parameters", "formatted", "missing-closing-marker"],
+)
+def test_cwl_runner_reads_the_final_output_from_its_own_log_line(
+    client_config, monkeypatch, tmp_path, engine_logs, exit_code
+):
+    """Read the final output from its own log line, not from other messages."""
+    result, _ = _run_cwl_runner(
+        client_config, monkeypatch, tmp_path, ["running"], [engine_logs]
+    )
+
+    assert result.exit_code == exit_code, result.output
+    if exit_code == 0:
+        assert json.loads(result.stdout.splitlines()[-1]) == OUTPUT
+    else:
+        assert result.stdout == ""
+
+
 @pytest.mark.parametrize("status", ["failed", "stopped", "deleted"])
 @pytest.mark.parametrize(
     "engine_logs",

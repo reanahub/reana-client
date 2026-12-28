@@ -8,6 +8,7 @@
 """CWL v1.0 interface CLI implementation."""
 
 import io
+import json
 import logging
 import os
 import re
@@ -253,6 +254,39 @@ def _engine_final_status(logs):
     return statuses[-1] if statuses else None
 
 
+FINAL_OUTPUT_MARKER = "FinalOutput"
+"""Marker that the CWL engine writes before and after the final output."""
+
+FINAL_OUTPUT_LINE = re.compile(r"(?:[^|]* \| [^|]* \| [^|]* \| INFO \| )?FinalOutput")
+"""Start of the log line in which the CWL engine logs the final output.
+
+The engine logs this line both bare and with its timestamped format.
+"""
+
+
+def _extract_final_output(logs):
+    """Return the final output that the CWL engine logged last, if any.
+
+    The engine logs the output as JSON between two markers, on a line of its
+    own. Only such whole lines count, and decoding the JSON finds its end, so
+    that markers in the logged workflow parameters or inside the output, for
+    example in a file name, are not taken for those of the output.
+    """
+    decoder = json.JSONDecoder()
+    final_output = None
+    for line in ANSI_ESCAPE.sub("", logs).split("\n"):
+        start = FINAL_OUTPUT_LINE.match(line)
+        if not start:
+            continue
+        try:
+            _, end = decoder.raw_decode(line, start.end())
+        except ValueError:
+            continue
+        if line[end:].rstrip() == FINAL_OUTPUT_MARKER:
+            final_output = line[start.end() : end]
+    return final_output
+
+
 def _final_output(status, logs):
     """Return the final output of a CWL workflow, or log why there is none.
 
@@ -270,8 +304,8 @@ def _final_output(status, logs):
             f"Workflow execution failed (final process status: {final_status})."
         )
         return None
-    final_output = re.search(r"FinalOutput([\s\S]*?)FinalOutput", logs)
-    if not final_output:
+    final_output = _extract_final_output(logs)
+    if final_output is None:
         if status == "finished":
             logging.error(
                 "The workflow finished, but its CWL output could not be retrieved."
@@ -279,7 +313,7 @@ def _final_output(status, logs):
         else:
             logging.error("Workflow execution failed")
         return None
-    return final_output.group(1)
+    return final_output
 
 
 class CWLRunnerCommand(click.Command):

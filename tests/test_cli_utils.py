@@ -784,7 +784,7 @@ def test_retrieve_workflow_logs_json_format_prints_the_whole_reply(monkeypatch, 
     assert [job["id"] for job in printed["logs"]["job_logs"]] == ["2"]
 
 
-def test_follow_workflow_logs_exits_when_finished(monkeypatch):
+def test_follow_workflow_logs_exits_when_finished(monkeypatch, capsys):
     # Capture emitted messages
     msgs = []
 
@@ -814,11 +814,11 @@ def test_follow_workflow_logs_exits_when_finished(monkeypatch):
 
     # warning about interval reset + logs + completion info
     assert any(m[1] == "warning" for m in msgs)
-    assert any("line1" in m[0] for m in msgs)
+    assert capsys.readouterr().out == "line1\nline2\n"
     assert any(m[1] == "info" and "has completed" in m[0] for m in msgs)
 
 
-def test_follow_workflow_logs_without_engine_logs(monkeypatch):
+def test_follow_workflow_logs_without_engine_logs(monkeypatch, capsys):
     """Treat engine logs that were never recorded as empty."""
     msgs = []
     monkeypatch.setattr(
@@ -838,10 +838,11 @@ def test_follow_workflow_logs_without_engine_logs(monkeypatch):
     cli_utils.follow_workflow_logs(
         "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=[]
     )
+    assert capsys.readouterr().out == ""
     assert [t for _, t in msgs] == ["info"]
 
 
-def test_follow_workflow_logs_of_the_step(monkeypatch):
+def test_follow_workflow_logs_of_the_step(monkeypatch, capsys):
     """Follow the latest job of the step when the reply carries other steps."""
     msgs = []
     monkeypatch.setattr(
@@ -865,13 +866,51 @@ def test_follow_workflow_logs_of_the_step(monkeypatch):
     cli_utils.follow_workflow_logs(
         "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=["fit"]
     )
-    assert [m for m, _ in msgs][0] == "fit 2"
-    assert [t for _, t in msgs] == [None, "info"]
+    assert capsys.readouterr().out == "fit 2\n"
+    assert [t for _, t in msgs] == ["info"]
 
     with pytest.raises(Exception, match="Step data not found: missing"):
         cli_utils.follow_workflow_logs(
             "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=["missing"]
         )
+
+
+def test_follow_workflow_logs_prints_new_output_as_it_is(monkeypatch, capsys):
+    """Print repeated, blank and partial lines as the job logs grow."""
+    msgs = []
+    monkeypatch.setattr(
+        cli_utils, "display_message", lambda msg, t=None: msgs.append((msg, t))
+    )
+    polls = [
+        ("running", "tick\n"),
+        ("running", "tick\ntick\n\n"),
+        ("running", "tick\ntick\n\npart"),
+        ("running", "tick\ntick\n\npartial line\n"),
+        ("running", "rewritten\n"),
+        ("finished", "rewritten\ntick\nno newline at the end"),
+    ]
+    replies = []
+    for status, logs in polls:
+        reply = _logs_reply([_job(id="1", job_name="fit", status=status, logs=logs)])
+        reply["live_logs_enabled"] = True
+        replies.append(reply)
+    monkeypatch.setattr(
+        "reana_client.api.client.get_workflow_logs", Mock(side_effect=replies)
+    )
+    monkeypatch.setattr(cli_utils.time, "sleep", Mock())
+
+    cli_utils.follow_workflow_logs(
+        "wf", "tok", interval=CLI_LOGS_FOLLOW_DEFAULT_INTERVAL, steps=["fit"]
+    )
+    assert capsys.readouterr().out == (
+        "tick\n"
+        "tick\n\n"
+        "part"
+        "ial line\n"
+        "rewritten\n"
+        "tick\nno newline at the end"
+    )
+    assert [t for _, t in msgs] == ["info"]
 
 
 def test_follow_workflow_logs_live_logs_disabled(monkeypatch):

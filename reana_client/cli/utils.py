@@ -786,12 +786,13 @@ def follow_workflow_logs(
             logs = workflow_logs["workflow_logs"] or ""
             status = get_workflow_status(workflow, access_token).get("status")
 
-        previous_lines = previous_logs.splitlines()
-        new_lines = logs.splitlines()
-
-        diff = "\n".join([x for x in new_lines if x not in previous_lines])
-        if diff != "" and diff != "\n":
-            display_message(diff)
+        # Print what the logs gained since the last poll, as it is, or all the
+        # logs again if they no longer start with what was printed.
+        new_logs = (
+            logs[len(previous_logs) :] if logs.startswith(previous_logs) else logs
+        )
+        if new_logs:
+            click.echo(new_logs, nl=False)
 
         if status in ["finished", "failed", "stopped", "deleted"]:
             subject = "Workflow" if not step else "Job"

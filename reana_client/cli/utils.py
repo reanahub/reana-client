@@ -409,9 +409,10 @@ def parse_format_parameters(_format):
         filters = " ".join(_format).replace(",", " ")
         for item in shlex.split(filters):
             if "=" in item:
+                column_name, _, column_value = item.partition("=")
                 filter_item = {
-                    "column_name": item.split("=")[0].lower(),
-                    "column_value": item.split("=")[1],
+                    "column_name": column_name.lower(),
+                    "column_value": column_value,
                 }
             else:
                 filter_item = {"column_name": item.lower(), "column_value": None}
@@ -432,8 +433,8 @@ def parse_filter_parameters(filters, filter_names) -> Tuple[List[str], str]:
         filters = list(filters)
         for item in filters:
             if "=" in item:
-                filter_name = item.split("=")[0].lower()
-                filter_value = item.split("=")[1]
+                filter_name, _, filter_value = item.partition("=")
+                filter_name = filter_name.lower()
                 if filter_name == "status" and filter_name in filter_names:
                     if filter_value in RUN_STATUSES:
                         status_filters.append(filter_value)

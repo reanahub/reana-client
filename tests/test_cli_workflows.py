@@ -1757,6 +1757,33 @@ def test_workflow_logs_refuses_follow_with_pagination(
     api.api.get_workflow_logs.assert_not_called()
 
 
+def test_workflow_logs_keeps_equals_signs_in_filter_values(
+    client_config, streams_runner
+):
+    """Test that logs passes filter values with equals signs unchanged."""
+    env = client_config("localhost")
+    runner = streams_runner(env=env)
+    with runner.isolation(), patch(
+        "reana_client.api.client.get_workflow_logs",
+        return_value={
+            "workflow_id": "1",
+            "logs": {
+                "workflow_logs": None,
+                "job_logs": [],
+                "service_logs": {},
+                "engine_specific": None,
+            },
+        },
+    ) as get_workflow_logs:
+        result = runner.invoke(
+            cli,
+            ["logs", "-t", "000000", "-w", "myanalysis", "--json"]
+            + ["--filter", "step=year=2024"],
+        )
+    assert result.exit_code == 0, result.output
+    assert get_workflow_logs.call_args.kwargs["steps"] == ["year=2024"]
+
+
 def test_follow_job_logs_of_the_latest_job(client_config):
     """Test following the latest job of a step, starting afresh when it changes."""
 

@@ -325,6 +325,18 @@ def test_parse_format_parameters_supports_quotes_and_commas():
     assert {"column_name": "size", "column_value": None} in parsed
 
 
+def test_parse_format_parameters_keeps_equals_signs_in_values():
+    parsed = cli_utils.parse_format_parameters(("name=year=2024",))
+    assert parsed == [{"column_name": "name", "column_value": "year=2024"}]
+
+
+def test_parse_filter_parameters_keeps_equals_signs_in_values():
+    _, search_filters = cli_utils.parse_filter_parameters(
+        ("name=year=2024/data.csv",), filter_names=["name"]
+    )
+    assert json.loads(search_filters) == {"name": ["year=2024/data.csv"]}
+
+
 def test_parse_filter_parameters_status_and_search_json():
     valid_status = "finished" if "finished" in RUN_STATUSES else RUN_STATUSES[0]
     status_filters, search_filters = cli_utils.parse_filter_parameters(

@@ -998,7 +998,7 @@ def workflow_logs(
     if filters:
         try:
             for f in filters:
-                key, value = f.split("=")
+                key, value = f.split("=", 1)
                 if key not in available_filters:
                     display_message(
                         "Filter '{}' is not valid.\n"

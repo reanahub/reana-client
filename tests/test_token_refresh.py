@@ -190,6 +190,14 @@ def upload(tmp_path, monkeypatch):
     return run
 
 
+class _EndlessPolling(BaseException):
+    """Raised when the CWL runner keeps polling long after the workflow ended.
+
+    It derives from ``BaseException``, so that the error handling of the
+    runner cannot hide it.
+    """
+
+
 @pytest.fixture()
 def run_cwl(tmp_path, monkeypatch):
     """Return a function that runs a CWL workflow lasting 1000 seconds."""
@@ -209,6 +217,8 @@ def run_cwl(tmp_path, monkeypatch):
         fake.statuses = ["running"]
 
         def logs():
+            if fake.elapsed > 2000:
+                raise _EndlessPolling()
             if fake.elapsed < 1000:
                 return {"logs": {"workflow_logs": "..."}}
             return {

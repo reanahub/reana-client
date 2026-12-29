@@ -3210,7 +3210,9 @@ def _list(streams_runner, client_config, *options):
     runner = streams_runner(env=client_config("localhost"))
     with patch(
         "reana_client.api.client.current_rs_api_client",
-        make_mock_api_client("reana-server")(LIST_RESPONSE, Mock(status_code=200)),
+        make_mock_api_client("reana-server")(
+            copy.deepcopy(LIST_RESPONSE), Mock(status_code=200)
+        ),
     ):
         return runner.invoke(cli, ["list", "-t", "000000", *options])
 
@@ -3262,6 +3264,47 @@ def test_unknown_format_column_is_refused(
     assert result.stdout == ""
     column = "size" if columns == "size" else "nmae"
     assert f"Format column '{column}' is not valid." in result.stderr
+
+
+@pytest.mark.parametrize(
+    "column, options",
+    [
+        ("nmae", []),
+        ("nmae", ["--json"]),
+        ("size", []),
+    ],
+)
+def test_unknown_sort_column_is_refused(client_config, streams_runner, column, options):
+    """Refuse a sort column that the command does not show with these options."""
+    result = _list(streams_runner, client_config, *options, "--sort", column)
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert f"Sort column '{column}' is not valid." in result.stderr
+    assert (
+        "Available columns are 'created' 'ended' 'name' 'run_number' 'started' "
+        "'status'." in result.stderr
+    )
+
+
+def test_sort_column_shown_with_option(client_config, streams_runner):
+    """Sort by a column that an option shows, written in any case."""
+    result = _list(
+        streams_runner,
+        client_config,
+        "--json",
+        "--include-workspace-size",
+        "--sort",
+        "SIZE",
+        "--format",
+        "name,run_number",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == [
+        {"name": "mytest", "run_number": "1"},
+        {"name": "mytest", "run_number": "2"},
+    ]
 
 
 def test_format_parse_error_exits(client_config, streams_runner):

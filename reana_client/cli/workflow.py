@@ -387,10 +387,17 @@ def workflows_list(  # noqa: C901
                 row.append(value)
             data.append(row)
 
-        sort_column_id = 2
         sort_column_name = sort_column_name.lower()
-        if sort_column_name in headers[type]:
-            sort_column_id = headers[type].index(sort_column_name)
+        if sort_column_name not in headers[type]:
+            display_message(
+                "Sort column '{}' is not valid.\n"
+                "Available columns are '{}'.".format(
+                    sort_column_name, "' '".join(sorted(headers[type]))
+                ),
+                msg_type="error",
+            )
+            sys.exit(1)
+        sort_column_id = headers[type].index(sort_column_name)
 
         # Sort by given column, making sure that `None` is at the bottom of the list.
         def get_sort_key(x, column_id):

@@ -1383,9 +1383,12 @@ def workflow_delete(  # noqa: C901
     """Delete a workflow.
 
     The ``delete`` command removes workflow run(s) from the database.
-    Note that the workspace and any open session attached to it will always be
-    deleted, even when ``--include-workspace`` is not specified.
+    Note that it also closes any open session attached to the workflow and
+    removes its workspace once no other run uses it, even when
+    ``--include-workspace`` is not specified.
     Note also that you can remove all past runs of a workflow by specifying ``--include-all-runs`` flag.
+    Deleting a deleted workflow again completes its cleanup, if it was
+    interrupted.
 
     Example:\n
     \t $ reana-client delete -w myanalysis.42\n
@@ -1423,12 +1426,24 @@ def workflow_delete(  # noqa: C901
                 full_name = wf_status.get("name") or workflow
                 wf_id = wf_status.get("id")  # may be None
 
-                # If already deleted, do not delete again
-                if wf_status.get("status") == "deleted":
-                    display_message(
-                        f"Workflow run '{full_name}' is already deleted.",
-                        msg_type="info",
+                selected_deleted = wf_status.get("status") == "deleted"
+
+                def complete_deletion():
+                    # Deleting a deleted run again completes its cleanup, if it
+                    # was interrupted.
+                    delete_workflow(
+                        wf_id or full_name, False, should_delete_workspace, access_token
                     )
+                    display_message(
+                        f"Workflow run '{full_name}' was already deleted; "
+                        "its cleanup is now complete.",
+                        msg_type="success",
+                    )
+
+                # The server keeps a workspace that other runs still use, so a
+                # plain retry needs no restart-series check.
+                if selected_deleted and not include_all_restarts:
+                    complete_deletion()
                     return
 
                 base_name, _, _ = parse_workflow_run_number(full_name)
@@ -1453,15 +1468,20 @@ def workflow_delete(  # noqa: C901
                         if get_run_number_major_key(r.get("name")) == major_key
                     ]
 
-                has_restart_series = len(related_runs) > 1
+                # With --include-all-restarts, a deleted run still leads to its
+                # remaining restarts, so that a retry completes an interrupted
+                # series deletion. The listed runs leave out the deleted run.
+                if selected_deleted and not related_runs:
+                    complete_deletion()
+                    return
+                has_restart_series = len(related_runs) > (0 if selected_deleted else 1)
                 if has_restart_series and not include_all_restarts:
                     labels = [
                         format_run_number_label(r.get("name")) for r in related_runs
                     ]
                     display_message(
-                        "Cannot delete workflow run '{}': it is part of a restart series. "
-                        "Restarted runs share the same workspace, so deleting one run would remove the "
-                        "shared workspace and leave other runs in an inconsistent state.\n"
+                        "Cannot delete workflow run '{}': it is part of a restart series "
+                        "whose runs share the same workspace.\n"
                         "Related runs: {}\n"
                         "Rerun the command with --include-all-restarts to delete this run and its restarts.".format(
                             full_name,
@@ -1531,7 +1551,12 @@ def workflow_delete(  # noqa: C901
                             continue
 
                         try:
-                            delete_workflow(rid or rname, False, False, access_token)
+                            delete_workflow(
+                                rid or rname,
+                                False,
+                                should_delete_workspace,
+                                access_token,
+                            )
                             deleted_labels.append(format_run_number_label(rname))
                         except requests.RequestException as e:
                             failed_deletions.append(
@@ -1571,6 +1596,8 @@ def workflow_delete(  # noqa: C901
                     labels = [
                         format_run_number_label(r.get("name")) for r in related_runs
                     ]
+                    if selected_deleted:
+                        labels.insert(0, format_run_number_label(full_name))
                     display_message(
                         "Workflow run '{}' including its restarts have been deleted ({}).".format(
                             full_name,

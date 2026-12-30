@@ -3429,3 +3429,96 @@ def test_logs_filter_keys_are_case_insensitive(
     assert result.exit_code == 0, result.output
     # Arguments: workflow, token, JSON, filters, steps, chosen filters, ...
     assert retrieve.call_args.args[4:6] == (steps, chosen_filters)
+
+
+def test_delete_completes_cleanup_of_deleted_run(client_config):
+    """Ask the server to delete a deleted run again, completing its cleanup."""
+    runner = CliRunner(env=client_config("localhost"))
+    status = {"id": "run-7-1", "name": "analysis.7.1", "status": "deleted"}
+    with runner.isolation(), patch(
+        "reana_client.api.client.get_workflow_status", return_value=status
+    ), patch(
+        "reana_client.api.client.delete_workflow", return_value={}
+    ) as delete_workflow, patch(
+        "reana_client.api.client.get_workflows"
+    ) as get_workflows:
+        result = runner.invoke(cli, ["delete", "-t", "000000", "-w", "analysis.7.1"])
+    assert result.exit_code == 0, result.output
+    assert (
+        "Workflow run 'analysis.7.1' was already deleted; its cleanup is now complete."
+        in result.output
+    )
+    delete_workflow.assert_called_once_with("run-7-1", False, True, "000000")
+    # The server keeps a workspace that other runs still use.
+    get_workflows.assert_not_called()
+
+
+def test_delete_reports_failed_cleanup_of_deleted_run(client_config):
+    """Report the server's message when the repeated cleanup fails again."""
+    runner = CliRunner(env=client_config("localhost"))
+    status = {"id": "run-7-1", "name": "analysis.7.1", "status": "deleted"}
+    message = "Workflow analysis.7.1 could not be deleted completely. Please try again."
+    with runner.isolation(), patch(
+        "reana_client.api.client.get_workflow_status", return_value=status
+    ), patch("reana_client.api.client.delete_workflow", side_effect=Exception(message)):
+        result = runner.invoke(cli, ["delete", "-t", "000000", "-w", "analysis.7.1"])
+    assert result.exit_code == 1
+    assert message in result.output
+
+
+def test_delete_requires_explicit_option_for_restart_series(client_config):
+    """Refuse to delete one run of a restart series without the option."""
+    runner = CliRunner(env=client_config("localhost"))
+    status = {"id": "run-7-1", "name": "analysis.7.1", "status": "finished"}
+    runs = [
+        {"id": "run-7-1", "name": "analysis.7.1", "status": "finished"},
+        {"id": "run-7-2", "name": "analysis.7.2", "status": "failed"},
+    ]
+    with runner.isolation(), patch(
+        "reana_client.api.client.get_workflow_status", return_value=status
+    ), patch("reana_client.api.client.get_workflows", return_value=runs), patch(
+        "reana_client.api.client.delete_workflow"
+    ) as delete_workflow:
+        result = runner.invoke(cli, ["delete", "-t", "000000", "-w", "analysis.7.1"])
+    assert result.exit_code == 1
+    assert "part of a restart series whose runs share the same workspace" in (
+        result.output
+    )
+    assert "--include-all-restarts" in result.output
+    assert "remove the shared workspace" not in result.output
+    delete_workflow.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "runs, expected_calls, expected_output",
+    [
+        (
+            [{"id": "run-7-2", "name": "analysis.7.2", "status": "finished"}],
+            ["run-7-1", "run-7-2"],
+            "including its restarts have been deleted",
+        ),
+        ([], ["run-7-1"], "was already deleted; its cleanup is now complete."),
+    ],
+    ids=["remaining-restart", "no-remaining-restarts"],
+)
+def test_delete_retries_restart_series_of_deleted_run(
+    client_config, runs, expected_calls, expected_output
+):
+    """Complete an interrupted series deletion when the command is repeated."""
+    runner = CliRunner(env=client_config("localhost"))
+    status = {"id": "run-7-1", "name": "analysis.7.1", "status": "deleted"}
+    with runner.isolation(), patch(
+        "reana_client.api.client.get_workflow_status", return_value=status
+    ), patch("reana_client.api.client.get_workflows", return_value=runs), patch(
+        "reana_client.api.client.delete_workflow", return_value={}
+    ) as delete_workflow:
+        result = runner.invoke(
+            cli,
+            ["delete", "-t", "000000", "-w", "analysis.7.1", "--include-all-restarts"],
+        )
+    assert result.exit_code == 0, result.output
+    assert expected_output in result.output
+    assert "Warning" not in result.output
+    assert [call.args for call in delete_workflow.call_args_list] == [
+        (workflow, False, True, "000000") for workflow in expected_calls
+    ]

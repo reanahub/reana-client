@@ -1224,7 +1224,9 @@ def get_workflow_specification(workflow, access_token):
 def delete_workflow(workflow, all_runs: bool, workspace: bool, access_token: str):
     """Delete a workflow.
 
-    Please note that the workspace will always be deleted, even if ``workspace`` is set to ``False``.
+    Please note that the workspace is always removed once no other run uses it,
+    even if ``workspace`` is set to ``False``. Deleting a deleted workflow again
+    completes its cleanup, if it was interrupted.
 
     :param workflow: name or id of the workflow.
     :param all_runs: whether to delete all the runs of the workflow.
@@ -1236,7 +1238,8 @@ def delete_workflow(workflow, all_runs: bool, workspace: bool, access_token: str
     """
     if not workspace:
         logging.warning(
-            "Parameter workspace=False was specified in delete_workflow() but workspace will still be deleted."
+            "Parameter workspace=False was specified in delete_workflow(), but the "
+            "workspace is still removed once no other run uses it."
         )
     workspace = True
 

@@ -466,6 +466,22 @@ def test_upload_to_server_relative_path(tmp_path, monkeypatch):
     assert upload.call_args[0][2] == "code/hello.py"
 
 
+def test_upload_to_server_nested_directory(tmp_path, monkeypatch):
+    """Upload each file in a directory tree once and return its workspace path."""
+    monkeypatch.chdir(tmp_path)
+    files = ["data/index.txt", "data/run/events.csv", "data/run/plots/plot.png"]
+    for name in files:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("content")
+
+    with patch("reana_client.api.client.upload_file") as upload:
+        uploaded = upload_to_server("test-workflow.1", "data", "000000")
+
+    assert sorted(uploaded) == files
+    assert sorted(call[0][2] for call in upload.call_args_list) == files
+
+
 CLI_INTO_CLOSED_PIPE = """
 import sys
 from unittest.mock import patch

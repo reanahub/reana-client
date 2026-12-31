@@ -3522,3 +3522,39 @@ def test_delete_retries_restart_series_of_deleted_run(
     assert [call.args for call in delete_workflow.call_args_list] == [
         (workflow, False, True, "000000") for workflow in expected_calls
     ]
+
+
+@pytest.mark.parametrize(
+    "sibling_status, expected_exit_code, expected_calls",
+    [("running", 1, []), ("finished", 0, ["run-7-1", "run-7-2"])],
+)
+def test_delete_finds_restarts_on_later_pages(
+    client_config, sibling_status, expected_exit_code, expected_calls
+):
+    """Find the restarts of a run among all the runs of its name."""
+    runner = CliRunner(env=client_config("localhost"))
+    status = {"id": "run-7-1", "name": "analysis.7.1", "status": "deleted"}
+    pages = {
+        1: [
+            {"id": "run-9", "name": "analysis.9", "status": "finished"},
+            {"id": "run-8", "name": "analysis.8", "status": "finished"},
+        ],
+        2: [{"id": "run-7-2", "name": "analysis.7.2", "status": sibling_status}],
+    }
+    with runner.isolation(), patch(
+        "reana_client.cli.workflow.CLI_WORKFLOWS_LIST_MAX_RESULTS", 2
+    ), patch("reana_client.api.client.get_workflow_status", return_value=status), patch(
+        "reana_client.api.client.get_workflows",
+        side_effect=lambda **kwargs: pages.get(kwargs["page"], []),
+    ) as get_workflows, patch(
+        "reana_client.api.client.delete_workflow", return_value={}
+    ) as delete_workflow:
+        result = runner.invoke(
+            cli,
+            ["delete", "-t", "000000", "-w", "analysis.7.1", "--include-all-restarts"],
+        )
+    assert result.exit_code == expected_exit_code, result.output
+    assert [call.kwargs["page"] for call in get_workflows.call_args_list] == [1, 2]
+    assert [call.args[0] for call in delete_workflow.call_args_list] == expected_calls
+    if sibling_status == "running":
+        assert "#7.2" in result.output

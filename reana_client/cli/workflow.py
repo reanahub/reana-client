@@ -1454,19 +1454,33 @@ def workflow_delete(  # noqa: C901
                     status_filter = RUN_STATUSES.copy()
                     if "deleted" in status_filter:
                         status_filter.remove("deleted")
-                    runs = get_workflows(
-                        access_token=access_token,
-                        type="batch",
-                        page=1,
-                        size=CLI_WORKFLOWS_LIST_MAX_RESULTS,
-                        status=status_filter,
-                        workflow=base_name,
-                    )
-                    related_runs = [
-                        r
-                        for r in (runs or [])
-                        if get_run_number_major_key(r.get("name")) == major_key
-                    ]
+                    # Read every page, since the restarts can be anywhere among
+                    # the runs of the workflow name.
+                    seen_runs = set()
+                    page = 1
+                    while True:
+                        runs = (
+                            get_workflows(
+                                access_token=access_token,
+                                type="batch",
+                                page=page,
+                                size=CLI_WORKFLOWS_LIST_MAX_RESULTS,
+                                status=status_filter,
+                                workflow=base_name,
+                            )
+                            or []
+                        )
+                        for r in runs:
+                            identity = r.get("id") or r.get("name")
+                            if (
+                                get_run_number_major_key(r.get("name")) == major_key
+                                and identity not in seen_runs
+                            ):
+                                seen_runs.add(identity)
+                                related_runs.append(r)
+                        if len(runs) < CLI_WORKFLOWS_LIST_MAX_RESULTS:
+                            break
+                        page += 1
 
                 # With --include-all-restarts, a deleted run still leads to its
                 # remaining restarts, so that a retry completes an interrupted
